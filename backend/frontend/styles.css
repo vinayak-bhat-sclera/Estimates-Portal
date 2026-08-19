@@ -1,0 +1,3056 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   styles.css — APPLICATION CSS. Authored; edit this one.
+
+   Every value below is a token reference. There is no raw hex outside tokens.css
+   — that is the rule the system exists to keep.
+
+   Requires tokens.css to have loaded first.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+:root {
+  font-family: var(--font-family-sans);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1;
+}
+
+/* ── Form controls inherit the document typeface ───────────────────────────────
+   The UA stylesheet gives input, select, textarea and button their OWN font —
+   roughly 13px Arial — rather than letting them inherit. That is why text changed
+   typeface the moment it moved inside a control. Components have been setting
+   `font-family: inherit` one at a time ever since; this makes it the floor, so a
+   control added tomorrow cannot miss it.
+
+   option and optgroup are named SEPARATELY, and with the family spelled out rather
+   than `inherit`. They do not inherit from their <select>: the dropdown popup is
+   drawn outside the page's inheritance chain, so `inherit` there resolves against
+   the UA default and changes nothing. Naming the token is what actually reaches
+   the list — the placeholder row included, since it is an <option> like any other.
+
+   font-style is normalised on optgroup only. Browsers italicise the group label by
+   default, which reads as emphasis nobody asked for; option is left alone on
+   purpose, because .areaname--empty uses italic deliberately to mark an area whose
+   name has not been chosen yet. */
+input, select, textarea, button { font-family: inherit; }
+option { font-family: var(--font-family-sans); }
+optgroup {
+  font-family: var(--font-family-sans); font-style: normal;
+  font-weight: var(--font-weight-semibold); color: var(--color-text-secondary);
+}
+::placeholder { font-family: inherit; opacity: 1; }
+
+/* Numbers that align vertically get tabular figures; large standalone figures do not. */
+.tabular, .num, td.num, th.num, .price, .qty { font-variant-numeric: tabular-nums; }
+.sum__total-value { font-variant-numeric: normal; }
+
+/* ── Focus: 2px ring, 2px offset, :focus-visible only, never removed ───────── */
+:where(a, button, input, select, textarea, [tabindex]):focus { outline: none; }
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: var(--border-width-medium) solid var(--color-border-focus);
+  outline-offset: 2px;
+  border-radius: inherit;
+}
+/* Inside tight cells an offset ring gets clipped — use an inset ring instead. */
+.cell-focus:focus-visible, .matrix td:focus-visible, .chip:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--border-width-medium) var(--color-border-focus);
+}
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.skip-link {
+  position: absolute; inset-inline-start: var(--space-2); inset-block-start: -100px;
+  z-index: var(--z-max); padding: var(--space-2) var(--space-4);
+  background: var(--color-bg-overlay); color: var(--color-text-primary);
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-md); font-size: var(--text-body-md-size);
+}
+.skip-link:focus { inset-block-start: var(--space-2); }
+
+/* ── App shell ─────────────────────────────────────────────────────────────── */
+/* position:fixed so the shell owns the viewport regardless of wrapper styles. */
+.shell {
+  position: fixed; inset: 0;
+  display: grid;
+  grid-template-columns: var(--size-shell-sidebar) minmax(0, 1fr);
+  grid-template-rows: var(--size-shell-topbar) minmax(0, 1fr);
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+  /* `hidden` still creates a scrollport — it only hides the scrollbars, it does not
+     stop the box being scrolled programmatically. scrollIntoView() walks EVERY
+     scrollable ancestor, so it would scroll this one too and carry the topbar and
+     sidebar out of the viewport. `clip` creates no scrollport at all, which is what
+     a fixed full-viewport shell actually wants. `hidden` stays first as the
+     fallback for anything that does not know `clip`. */
+  overflow: hidden;
+  overflow: clip;
+}
+.shell[data-nav="rail"] { grid-template-columns: var(--size-shell-sidebar-collapsed) minmax(0, 1fr); }
+
+/* Density affects row height and cell padding only — never font size. */
+.shell[data-density="compact"]     { --row-h: var(--size-row-compact);     --cell-py: var(--space-1); }
+.shell[data-density="default"]     { --row-h: var(--size-row-default);     --cell-py: var(--space-2); }
+.shell[data-density="comfortable"] { --row-h: var(--size-row-comfortable); --cell-py: var(--space-3); }
+@media (pointer: coarse) {
+  /* Coarse pointers never get compact, regardless of preference. */
+  .shell[data-density] { --row-h: var(--size-row-comfortable); --cell-py: var(--space-3); }
+}
+
+/* ── Auth ──────────────────────────────────────────────────────────────────
+   Sign in / sign up. Shown INSTEAD of the shell, never alongside it. An
+   internal tool has no marketing surface to sit beside the form, so the card
+   is centred in an otherwise empty viewport and nothing else competes with it.
+   [hidden] is spelled out for both: .shell sets display:grid, which beats the
+   user-agent [hidden] rule and would leave the app visible behind sign-in. */
+.shell[hidden], .authwrap[hidden] { display: none; }
+
+/* Canvas was pure white, and so is the card — the card had nothing to lift off.
+   Subtle is the shell colour the signed-in app already uses behind its cards, so
+   this is the same figure/ground relationship the user meets a second later.
+   The brand wash rises from below the fold: off-centre, so it reads as light in
+   the room rather than a halo drawn around the form. */
+.authwrap {
+  position: fixed; inset: 0; overflow-y: auto;
+  display: grid; place-items: center;
+  padding: var(--space-6);
+  background:
+    radial-gradient(120% 86% at 50% 118%,
+      var(--color-surface-brand-subtle) 0%,
+      transparent 68%),
+    var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+
+/* Background artwork: what this platform is. Four things from the catalog — a
+   display, a loudspeaker, a projector, a microphone — and the proposal sheet they
+   get specified into. Drawn, not fetched: the CSP blocks every external host, so a
+   real image file would render as nothing (same reason artUrl() exists).
+
+   Carried as a MASK rather than a background-image so the ink is a token, not a
+   baked-in hex. That is the whole reason for the indirection — in dark the same
+   tile repaints itself from the brand token and comes out light-on-dark, with no
+   second copy of the SVG to keep in sync.
+
+   Inked in brand rather than a neutral: a grey line this faint reads as paper
+   texture, which is not what this is. It is a picture of the catalog, so it is
+   allowed to have colour in it.
+
+   Fixed, not absolute: .authwrap scrolls when the viewport is short, and the
+   artwork is a backdrop — it should stay put while the card moves over it. */
+.authwrap::before {
+  content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background-color: var(--color-surface-brand-solid);
+  opacity: .09;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='34' y='38' width='64' height='40' rx='3'/%3E%3Cpath d='M66 78v10M52 88h28'/%3E%3Crect x='198' y='26' width='34' height='54' rx='4'/%3E%3Ccircle cx='215' cy='44' r='9'/%3E%3Ccircle cx='215' cy='66' r='5'/%3E%3Crect x='108' y='122' width='40' height='52' rx='3'/%3E%3Cpath d='M117 136h22M117 147h22M117 158h14'/%3E%3Crect x='190' y='178' width='48' height='30' rx='4'/%3E%3Ccircle cx='226' cy='193' r='7'/%3E%3Cpath d='M246 185l14-5M246 193h16M246 201l14 5'/%3E%3Crect x='44' y='210' width='16' height='28' rx='8'/%3E%3Cpath d='M34 236a18 18 0 0 0 36 0M52 254v12M42 266h20'/%3E%3C/svg%3E");
+  mask-size: 300px 300px;
+  mask-repeat: repeat;
+}
+
+/* Light-on-dark strokes carry further than dark-on-light at the same alpha, so
+   dark gets its own value. Matching the numbers would not match the effect. */
+[data-theme='dark'] .authwrap::before { opacity: .075; }
+
+/* The tile is a repeat, and a repeat directly behind a form is noise. This pools
+   the base colour back over the middle to quiet it. Kept as bg-subtle, NOT canvas:
+   painting the pool white would undo the separation the card just gained.
+
+   Deliberately NOT opaque. At full strength it punched a flat hole through the
+   wash and the artwork stopped dead in a ring around the card; at .78 it damps
+   the pattern instead of deleting it, and the blue still carries through the
+   middle. Tightened as well — the pattern is the point now, so the quiet zone is
+   only as wide as the wordmark and the sign-up line that sit on bare background.
+   Everything inside the card is on an opaque surface and was never at risk. */
+.authwrap::after {
+  content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  opacity: .78;
+  background: radial-gradient(50% 42% at 50% 46%,
+    var(--color-bg-subtle) 0%, var(--color-bg-subtle) 14%, transparent 100%);
+}
+
+/* Both layers are out of flow, so neither takes a grid cell — but the card still
+   has to be told it stacks above them. */
+/* 420, not 380: the card carries a 40px gutter now (see .authcard .card__body),
+   and the extra width is what keeps the fields inside it the size they were. */
+.authcard { position: relative; z-index: 1; inline-size: 100%; max-inline-size: 420px; }
+.authcard .brand { justify-content: center; margin-block-end: var(--space-6); }
+/* Larger again on sign-in: this screen has nothing else on it, so the wordmark is
+   the whole identity rather than a corner label. */
+.authcard .brand__name { font-size: var(--text-heading-2-size);
+  letter-spacing: var(--text-heading-2-tracking); }
+/* Heading and sub-line are centred; the labelled fields below them are not. The
+   two halves of the card do different jobs — the top is a title block over a
+   symmetrical card, the bottom is a form that has to read down a left edge. */
+.auth__title {
+  margin: 0; text-align: center;
+  font-size: var(--text-heading-2-size); line-height: var(--text-heading-2-line-height);
+  font-weight: var(--text-heading-2-weight); letter-spacing: var(--text-heading-2-tracking);
+}
+.auth__sub {
+  margin: var(--space-1) 0 0; text-align: center;
+  color: var(--color-text-secondary); font-size: var(--text-body-sm-size);
+}
+/* The gap above the fields belongs to the form, not to the line above it — sign-up
+   has no sub-heading, and hanging the spacing off an element that is not always
+   there leaves its title sitting on the first label. */
+.authcard form { margin-block-start: var(--space-8); }
+
+/* Auth breathes wider than the rest of the app. Everywhere else a card is one of
+   several on a dense screen and 20px of padding is right; here it is the only
+   thing on the viewport, so the fields sit in a 40px margin and stand 24px apart
+   instead of 16. The controls themselves keep their standard 32px height — the
+   room comes from around them, not from inflating the boxes. */
+.authcard .card__body { padding: var(--space-10); }
+.authcard .field { gap: var(--space-2); }
+/* 24px from the stack plus 8px here: the submit is a different kind of thing from
+   the fields above it and should not read as the next one in the list. */
+.authcard [type="submit"] { margin-block-start: var(--space-2); }
+
+/* On a phone that same 40px is most of the width, so it drops back to 24. */
+@media (max-width: 420px) { .authcard .card__body { padding: var(--space-6); } }
+.auth__alt {
+  margin-block-start: var(--space-5); text-align: center;
+  color: var(--color-text-secondary); font-size: var(--text-body-sm-size);
+}
+/* A mode switch is navigation between two forms, not a command — so it is a
+   button for the keyboard but reads as a link. */
+.auth__link {
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font: inherit; font-size: inherit;
+  color: var(--color-text-link); text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ── Topbar ────────────────────────────────────────────────────────────────── */
+.topbar {
+  grid-column: 1 / -1; grid-row: 1;
+  display: flex; align-items: center; gap: var(--space-4);
+  padding-inline: var(--space-4);
+  background: var(--nav-topbar-bg);
+  border-block-end: var(--border-width-hairline) solid var(--nav-topbar-border);
+  z-index: var(--z-appbar);
+}
+.brand { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+/* The wordmark IS the logo now — there is no glyph beside it — so it carries the
+   brand on its own and is sized accordingly. It also has to survive rail mode, where
+   it used to be hidden: with the glyph gone, hiding it would leave the corner empty. */
+.brand__name {
+  font-size: var(--text-heading-4-size); font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--text-heading-4-tracking);
+  white-space: nowrap;
+}
+.topbar__spacer { flex: 1 1 auto; }
+
+.kbd {
+  display: inline-flex; align-items: center; gap: 1px;
+  padding: 1px var(--space-1); min-width: 20px; justify-content: center;
+  background: var(--color-bg-inverse); color: var(--color-text-inverse);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-caption-size); font-weight: var(--font-weight-semibold);
+}
+.topbar__actions { display: flex; align-items: center; gap: var(--space-1); }
+
+/* ── Sidebar ───────────────────────────────────────────────────────────────── */
+.sidebar {
+  grid-column: 1; grid-row: 2;
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--nav-sidebar-bg);
+  border-inline-end: var(--border-width-hairline) solid var(--nav-sidebar-border);
+  z-index: var(--z-nav);
+}
+.sidebar__scroll { flex: 1 1 auto; overflow-y: auto; padding: var(--space-3) var(--space-2); }
+.sidebar__footer {
+  flex: 0 0 auto; padding: var(--space-2);
+  border-block-start: var(--border-width-hairline) solid var(--nav-sidebar-border);
+  display: flex; gap: var(--space-1); align-items: center;
+}
+.navgroup { margin-block-end: var(--space-4); }
+.navgroup__label {
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  font-size: var(--text-overline-size); font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-tracking); text-transform: uppercase;
+  color: var(--nav-group-label-fg);
+}
+.navlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.navitem {
+  position: relative;
+  display: flex; align-items: center; gap: var(--nav-item-gap);
+  height: var(--nav-item-height);
+  padding-inline: var(--nav-item-padding-x);
+  border-radius: var(--nav-item-radius);
+  color: var(--nav-item-fg);
+  font-size: var(--text-body-md-size);
+  text-decoration: none; cursor: pointer;
+  background: none; border: 0; inline-size: 100%; font-family: inherit; text-align: start;
+  transition: background-color var(--duration-instant) var(--easing-ease-out),
+              color var(--duration-instant) var(--easing-ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .navitem:hover { background: var(--nav-item-bg-hover); color: var(--nav-item-fg-hover); }
+  /* Selected AND hovered needs its own value — reusing either one loses the hover. */
+  .navitem[aria-current="page"]:hover {
+    background: var(--nav-item-bg-active-hover); color: var(--nav-item-fg-active);
+  }
+}
+/* Pressed: a translucent overlay rather than a third opaque background per state. One
+   value darkens the resting item and the selected item by the same amount in both
+   themes, so it never needs re-tuning when a background changes. Touch gets it too —
+   there it is the only press feedback, since :hover never fires. */
+.navitem:active::after {
+  content: ''; position: absolute; inset: 0;
+  border-radius: inherit;
+  background: var(--nav-item-overlay-pressed);
+  pointer-events: none;
+}
+.navitem[aria-current="page"] {
+  background: var(--nav-item-bg-active);
+  color: var(--nav-item-fg-active);
+  font-weight: var(--font-weight-semibold);
+}
+/* Active gets a 3px indicator bar AND a filled icon — never colour alone. */
+.navitem[aria-current="page"]::before {
+  content: ''; position: absolute; inset-inline-start: 0; inset-block: 20%;
+  inline-size: var(--nav-indicator-width);
+  background: var(--nav-indicator-color);
+  border-start-end-radius: var(--radius-xs); border-end-end-radius: var(--radius-xs);
+}
+.navitem__label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.navitem__count {
+  flex: 0 0 auto; font-size: var(--text-caption-size);
+  color: var(--color-text-tertiary); font-variant-numeric: tabular-nums;
+}
+.navitem[aria-current="page"] .navitem__count { color: var(--nav-item-fg-active); }
+.shell[data-nav="rail"] .navitem__label,
+.shell[data-nav="rail"] .navitem__count,
+.shell[data-nav="rail"] .navgroup__label,
+.shell[data-nav="rail"] .sidebar__footer .btn__label { display: none; }
+.shell[data-nav="rail"] .navitem { justify-content: center; padding-inline: 0; }
+
+/* ── Content region — the scroll container ─────────────────────────────────── */
+.content { grid-column: 2; grid-row: 2; overflow-y: auto; overscroll-behavior: contain; }
+/* Sticky chrome must never obscure a focused element (WCAG 2.4.11). */
+.content :is(a, button, input, select, textarea, [tabindex]) {
+  scroll-margin-block-start: calc(var(--size-shell-topbar) + var(--size-shell-subbar) + var(--space-2));
+  scroll-margin-block-end: var(--space-8);
+}
+
+.pagehead {
+  position: sticky; inset-block-start: 0; z-index: var(--z-appbar);
+  display: flex; align-items: flex-start; gap: var(--space-4);
+  padding: var(--space-4) var(--space-8);
+  background: var(--color-bg-canvas);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-default);
+}
+.pagehead__main { flex: 1 1 auto; min-width: 0; }
+.pagehead__title {
+  margin: 0;
+  font-size: var(--text-heading-1-size); line-height: var(--text-heading-1-line-height);
+  /* Light, not the heading-1 default of 600: at 28px the size already carries the
+     emphasis, and this is the one place in the app where light is legible and useful.
+     Revert to var(--text-heading-1-weight) for semibold titles. */
+  font-weight: var(--font-weight-light); letter-spacing: var(--text-heading-1-tracking);
+  text-wrap: balance;
+}
+/* Destination labels — "Settings", not "Acme Corp — Q3 AV refresh". Same distinction
+   .cathead__title draws at line 3267, and the same weight, so Settings and Proposals
+   read as siblings. Use this whenever the title is a fixed place in the app rather
+   than the name of a record. */
+.pagehead__title--strong { font-weight: var(--text-heading-1-weight); }
+.pagehead__sub {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-body-md-size); color: var(--color-text-secondary);
+}
+.pagehead__actions { flex: 0 0 auto; display: flex; gap: var(--space-2); align-items: center; }
+
+.toolbar {
+  position: sticky; inset-block-start: 0; z-index: var(--z-sticky);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-8);
+  min-height: var(--size-shell-subbar);
+  background: var(--color-bg-subtle);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-default);
+}
+.view { padding: var(--space-6) var(--space-8) var(--space-16); }
+.view--flush { padding-inline: 0; }
+
+/* ── Breadcrumb ────────────────────────────────────────────────────────────── */
+.crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1);
+  list-style: none; margin: 0 0 var(--space-1); padding: 0;
+  font-size: var(--text-body-sm-size); color: var(--color-text-secondary); }
+.crumbs li { display: flex; align-items: center; gap: var(--space-1); }
+.crumbs li + li::before {
+  content: ''; inline-size: 14px; block-size: 14px; flex: 0 0 auto;
+  background: currentColor; opacity: 0.5;
+  clip-path: polygon(35% 20%, 45% 20%, 68% 50%, 45% 80%, 35% 80%, 58% 50%);
+}
+.crumbs a { color: inherit; text-decoration: none; border-radius: var(--radius-sm); }
+.crumbs a:hover { color: var(--color-text-link); text-decoration: underline; }
+.crumbs [aria-current="page"] { color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
+
+/* ── Buttons ───────────────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--button-gap);
+  height: var(--button-height-md);
+  padding-inline: var(--button-padding-x-md);
+  border-radius: var(--button-radius);
+  border: var(--border-width-hairline) solid transparent;
+  font-family: inherit;
+  font-size: var(--button-typography-md-size);
+  line-height: var(--button-typography-md-line-height);
+  font-weight: var(--button-typography-md-weight);
+  letter-spacing: var(--button-typography-md-tracking);
+  white-space: nowrap; cursor: pointer; text-decoration: none;
+  transition: background-color var(--duration-instant) var(--easing-ease-out),
+              border-color var(--duration-instant) var(--easing-ease-out);
+}
+.btn:active { transform: scale(0.98); }
+@media (prefers-reduced-motion: reduce) { .btn:active { transform: none; } }
+
+.btn--primary { background: var(--button-primary-bg); color: var(--button-primary-fg); }
+.btn--secondary {
+  background: var(--button-secondary-bg); color: var(--button-secondary-fg);
+  border-color: var(--button-secondary-border);
+}
+.btn--tertiary { background: var(--button-tertiary-bg); color: var(--button-tertiary-fg); }
+.btn--ghost { background: var(--button-ghost-bg); color: var(--button-ghost-fg); }
+.btn--danger { background: var(--button-destructive-bg); color: var(--button-destructive-fg); }
+@media (hover: hover) and (pointer: fine) {
+  .btn--primary:hover   { background: var(--button-primary-bg-hover); }
+  .btn--secondary:hover { background: var(--button-secondary-bg-hover); }
+  .btn--tertiary:hover  { background: var(--button-tertiary-bg-hover); }
+  .btn--ghost:hover     { background: var(--button-ghost-bg-hover); }
+  .btn--danger:hover    { background: var(--button-destructive-bg-hover); }
+}
+.btn--sm { height: var(--button-height-sm); padding-inline: var(--button-padding-x-sm);
+  font-size: var(--button-typography-sm-size); }
+.btn--lg { height: var(--button-height-lg); padding-inline: var(--button-padding-x-lg); }
+.btn--block { inline-size: 100%; }
+.btn[aria-disabled="true"] {
+  background: var(--button-disabled-bg); color: var(--button-disabled-fg);
+  border-color: var(--button-disabled-border); cursor: not-allowed;
+}
+.btn[aria-disabled="true"]:active { transform: none; }
+
+.iconbtn {
+  position: relative;
+  display: inline-grid; place-items: center;
+  inline-size: var(--size-control-md); block-size: var(--size-control-md);
+  border: 0; border-radius: var(--radius-md);
+  background: transparent; color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--duration-instant) var(--easing-ease-out);
+}
+@media (hover: hover) and (pointer: fine) { .iconbtn:hover { background: var(--color-state-hover-bg); } }
+.iconbtn[aria-pressed="true"] { background: var(--color-state-selected-bg); color: var(--color-state-selected-fg); }
+/* display:inline-grid above outranks the user-agent [hidden] rule, so a parked icon
+   button would keep its 32px box in the topbar flex row. */
+.iconbtn[hidden] { display: none; }
+.iconbtn--sm { inline-size: var(--size-control-sm); block-size: var(--size-control-sm); }
+/* Invisible 44px target on coarse pointers without moving the glyph. */
+@media (pointer: coarse) {
+  .iconbtn::after {
+    content: ''; position: absolute; inset: 50% auto auto 50%; translate: -50% -50%;
+    min-inline-size: var(--size-touch-comfortable); min-block-size: var(--size-touch-comfortable);
+  }
+}
+
+/* Icons are inline SVG using currentColor so they inherit text colour and survive
+   forced-colors. Sizes come from the icon size tokens. */
+.i { flex: 0 0 auto; inline-size: var(--size-icon-sm); block-size: var(--size-icon-sm);
+  fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.i--xs { inline-size: var(--size-icon-xs); block-size: var(--size-icon-xs); stroke-width: 2; }
+.i--md { inline-size: var(--size-icon-md); block-size: var(--size-icon-md); }
+.i--lg { inline-size: var(--size-icon-lg); block-size: var(--size-icon-lg); }
+.i--2xl { inline-size: var(--size-icon-2xl); block-size: var(--size-icon-2xl); stroke-width: 1.25; }
+.i--fill { fill: currentColor; stroke: none; }
+
+/* ── Form controls ─────────────────────────────────────────────────────────── */
+.field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.field__label {
+  font-size: var(--text-label-size); line-height: var(--text-label-line-height);
+  font-weight: var(--text-label-weight); letter-spacing: var(--text-label-tracking);
+  color: var(--input-label);
+}
+.field__hint { font-size: var(--text-caption-size); color: var(--input-helper); }
+.field__error { font-size: var(--text-caption-size); color: var(--input-error);
+  display: flex; align-items: center; gap: var(--space-1); }
+/* display:flex above outranks the user-agent [hidden] rule, so an error slot
+   toggled by script would stay visible while empty. */
+.field__error[hidden], .field__hint[hidden] { display: none; }
+
+.input, .select {
+  height: var(--input-height-md);
+  padding-inline: var(--input-padding-x);
+  background: var(--input-bg); color: var(--input-fg);
+  /* border.control, NOT border.default — the boundary must clear 3:1 (WCAG 1.4.11). */
+  border: var(--border-width-hairline) solid var(--input-border);
+  border-radius: var(--input-radius);
+  font-family: inherit; font-size: var(--input-typography-size);
+  min-width: 0;
+}
+.input::placeholder { color: var(--input-placeholder); }
+.input:hover, .select:hover { border-color: var(--input-border-hover); }
+.input:focus-visible, .select:focus-visible { border-color: var(--input-border-focus); }
+.input[aria-invalid="true"] { border-color: var(--input-border-error); border-width: var(--border-width-thin); }
+.input--sm, .select--sm { height: var(--input-height-sm); font-size: var(--text-body-sm-size); }
+.input--num { text-align: end; font-variant-numeric: tabular-nums; }
+.select {
+  appearance: none; cursor: pointer;
+  padding-inline-end: var(--space-8);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right var(--space-3) center, calc(100% - var(--space-3) + 5px) center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+@media (max-width: 767px) { .input, .select { font-size: var(--text-body-lg-size); } }
+
+.check { display: inline-flex; align-items: center; gap: var(--checkbox-label-gap); cursor: pointer;
+  font-size: var(--text-body-md-size); }
+.check input {
+  appearance: none; margin: 0; flex: 0 0 auto;
+  inline-size: var(--checkbox-size-md); block-size: var(--checkbox-size-md);
+  border: var(--checkbox-border-width) solid var(--checkbox-border);
+  border-radius: var(--checkbox-radius);
+  background: var(--input-bg); cursor: pointer; position: relative;
+  transition: background-color var(--duration-instant) var(--easing-ease-out);
+}
+.check input:checked, .check input:indeterminate {
+  background: var(--checkbox-bg-checked); border-color: var(--checkbox-bg-checked);
+}
+.check input:checked::after {
+  content: ''; position: absolute; inset: 0;
+  background: var(--checkbox-fg-checked);
+  clip-path: polygon(19% 47%, 32% 34%, 43% 56%, 69% 24%, 81% 36%, 44% 79%);
+}
+.check input:indeterminate::after {
+  content: ''; position: absolute; inset-inline: 20%; inset-block: 44%;
+  background: var(--checkbox-fg-checked); border-radius: 1px;
+}
+
+.switch { display: inline-flex; align-items: center; gap: var(--space-3); cursor: pointer;
+  font-size: var(--text-body-md-size); }
+.switch__track {
+  flex: 0 0 auto; position: relative;
+  inline-size: var(--switch-track-width-md); block-size: var(--switch-track-height-md);
+  background: var(--switch-track-bg); border-radius: var(--switch-track-radius);
+  transition: background-color var(--duration-fast) var(--easing-ease-out);
+}
+.switch__thumb {
+  position: absolute; inset-block-start: 2px; inset-inline-start: 2px;
+  inline-size: var(--switch-thumb-size-md); block-size: var(--switch-thumb-size-md);
+  background: var(--switch-thumb-bg); border-radius: var(--radius-circle);
+  box-shadow: var(--shadow-elevation-1);
+  transition: translate var(--switch-transition);
+}
+.switch [role="switch"][aria-checked="true"] + .switch__label { color: var(--color-text-primary); }
+button.switch { background: none; border: 0; padding: 0; font-family: inherit; color: inherit; }
+button.switch[aria-checked="true"] .switch__track { background: var(--switch-track-bg-on); }
+button.switch[aria-checked="true"] .switch__thumb {
+  translate: calc(var(--switch-track-width-md) - var(--switch-thumb-size-md) - 4px) 0;
+}
+
+/* ── Segmented control ─────────────────────────────────────────────────────── */
+.seg {
+  display: inline-flex; gap: 2px; padding: 2px;
+  background: var(--color-bg-sunken); border-radius: var(--radius-md);
+}
+.seg__opt {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  height: calc(var(--size-control-md) - 4px);
+  padding-inline: var(--space-3);
+  border: 0; background: transparent; border-radius: var(--radius-sm);
+  color: var(--color-text-secondary); font-family: inherit;
+  font-size: var(--text-body-sm-size); font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--easing-ease-in-out);
+}
+.seg__opt[aria-checked="true"] {
+  background: var(--color-bg-raised); color: var(--color-text-primary);
+  box-shadow: var(--shadow-elevation-1);
+}
+
+/* ── Badge / chip / avatar ─────────────────────────────────────────────────── */
+.badge {
+  display: inline-flex; align-items: center; gap: var(--badge-gap);
+  height: var(--badge-height-md); padding-inline: var(--badge-padding-x);
+  border-radius: var(--badge-radius);
+  font-size: var(--badge-typography-size); font-weight: var(--badge-typography-weight);
+  letter-spacing: var(--badge-typography-tracking);
+  white-space: nowrap;
+}
+.badge--success { background: var(--color-surface-success-subtle); color: var(--color-text-success); }
+.badge--warning { background: var(--color-surface-warning-subtle); color: var(--color-text-warning); }
+.badge--error   { background: var(--color-surface-error-subtle);   color: var(--color-text-error); }
+.badge--info    { background: var(--color-surface-info-subtle);    color: var(--color-text-info); }
+.badge--neutral { background: var(--color-surface-neutral-subtle); color: var(--color-text-secondary); }
+.badge--brand   { background: var(--color-surface-brand-subtle);   color: var(--color-text-brand); }
+/* Completed — the same ink as .dot--strong, so the pill and its dot agree. */
+.badge--strong  { background: var(--color-surface-neutral-subtle); color: var(--color-text-primary); }
+.badge--ai      { background: var(--color-surface-accent-subtle);  color: var(--color-text-accent); }
+/* The only SOLID badge in the system: the terminal, legally meaningful state. */
+.badge--signed  { background: var(--color-surface-success-solid);  color: var(--color-text-inverse); }
+.badge--count {
+  border-radius: var(--badge-radius-pill); min-inline-size: 20px;
+  justify-content: center; padding-inline: var(--space-1);
+  background: var(--color-surface-error-solid); color: var(--color-text-inverse);
+  font-variant-numeric: tabular-nums;
+}
+/* A badge that is also the way to what it names — the group pill on a user card,
+   which opens that group's permissions. It keeps the badge's look exactly: dressing
+   it up as a link would make one pill in a row of pills read as a different kind of
+   thing, when the point is that it is the same thing, now reachable. What says it
+   can be pressed is the cursor, the hover, and the focus ring. */
+.badgebtn { border: 0; padding-block: 0; font-family: inherit; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+  .badgebtn:hover { background: var(--color-surface-neutral-subtle);
+    color: var(--color-text-primary); text-decoration: underline; }
+}
+
+.chip {
+  display: inline-flex; align-items: center; gap: var(--chip-gap);
+  height: var(--chip-height-md); padding-inline: var(--chip-padding-x);
+  background: var(--chip-bg); color: var(--chip-fg);
+  border: var(--border-width-hairline) solid var(--chip-border);
+  border-radius: var(--chip-radius);
+  font-family: inherit; font-size: var(--chip-typography-size);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) { .chip:hover { background: var(--chip-bg-hover); } }
+.chip[aria-pressed="true"], .chip--applied {
+  background: var(--chip-bg-selected); color: var(--chip-fg-selected);
+  border-color: var(--color-state-selected-border);
+  font-weight: var(--font-weight-semibold);
+}
+.chip__x { display: inline-grid; place-items: center; border: 0; background: none;
+  color: inherit; cursor: pointer; padding: 0; margin-inline-end: -2px; border-radius: var(--radius-sm); }
+
+.avatar {
+  display: inline-grid; place-items: center; flex: 0 0 auto;
+  inline-size: var(--avatar-size-md); block-size: var(--avatar-size-md);
+  border-radius: var(--avatar-radius);
+  font-size: var(--avatar-typography-size); font-weight: var(--avatar-typography-weight);
+  letter-spacing: var(--avatar-typography-tracking);
+  background: var(--color-surface-brand-subtle); color: var(--color-text-brand);
+  user-select: none;
+}
+.avatar--sm { inline-size: var(--avatar-size-sm); block-size: var(--avatar-size-sm); font-size: 10px; }
+/* The topbar avatar opens the account panel, so it is a real button — the
+   user-agent border and font would otherwise break the circle. */
+button.avatar { border: 0; padding: 0; font-family: inherit; cursor: pointer; }
+.avatar--teal  { background: var(--color-surface-success-subtle); color: var(--color-text-success); }
+.avatar--amber { background: var(--color-surface-warning-subtle); color: var(--color-text-warning); }
+.avatar--violet{ background: var(--color-surface-accent-subtle);  color: var(--color-text-accent); }
+.avatar--rose  { background: var(--color-surface-error-subtle);   color: var(--color-text-error); }
+
+/* Status dot always sits beside a text label — never colour alone. */
+.dot { inline-size: 8px; block-size: 8px; border-radius: var(--radius-circle); flex: 0 0 auto; }
+.dot--success { background: var(--color-chart-status-good); }
+.dot--warning { background: var(--color-chart-status-warning); }
+.dot--error   { background: var(--color-chart-status-serious); }
+.dot--neutral { background: var(--color-text-tertiary); }
+/* Completed. Not a warning, not a caution, and deliberately not the same green as
+   Accepted — accepting a proposal and finishing the job are different events, and a
+   log that shows them in one colour makes the second look like a repeat of the
+   first. Ink, which reads as closed and final. */
+.dot--strong  { background: var(--color-text-primary); }
+.statecell { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+
+/* ── Status picker ─────────────────────────────────────────────────────────────
+   A pill that reads as the badge it replaced and opens as the menu it also is. The
+   chevron is what says it is more than a label — without it this is a badge that
+   moves when you click it, which is worse than either. */
+.statuspick { position: relative; display: inline-flex; }
+.statuspick__btn {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  block-size: var(--size-control-md); padding-inline: var(--space-3);
+  border: 0; border-radius: var(--radius-pill);
+  background: var(--color-bg-subtle); color: var(--color-text-primary);
+  font-family: inherit; font-size: var(--text-body-sm-size); cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .statuspick__btn:hover { background: var(--color-surface-neutral-subtle); }
+}
+.statuspick__btn > .i:last-child { color: var(--color-text-tertiary); }
+.statuspick__label { font-weight: var(--font-weight-semibold); }
+/* The tick on the current row sits at the trailing edge, so the labels stay in one
+   column and the eye finds the current value by looking down a straight line. */
+.statuspick .menu__item .i { margin-inline-start: auto; }
+
+/* ── Card ──────────────────────────────────────────────────────────────────── */
+.card {
+  background: var(--card-bg);
+  border: var(--border-width-hairline) solid var(--card-border);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+}
+.card--flat { box-shadow: none; }
+.card__body { padding: var(--card-padding-default); }
+.card__head {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-4) var(--card-padding-default);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-subtle);
+}
+.card__title {
+  margin: 0; flex: 1 1 auto; min-width: 0;
+  font-size: var(--text-heading-3-size); line-height: var(--text-heading-3-line-height);
+  font-weight: var(--text-heading-3-weight); letter-spacing: var(--text-heading-3-tracking);
+}
+.card__sub { margin: var(--space-1) 0 0; font-size: var(--text-body-sm-size); color: var(--color-text-secondary); }
+
+/* ── Grid helpers ──────────────────────────────────────────────────────────── */
+.grid { display: grid; gap: var(--space-6); }
+.grid--2 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.grid--cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.grid--cat { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1599px) { .grid--cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1279px) {
+  .grid--cat { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 1023px) {
+  .grid--2 { grid-template-columns: minmax(0, 1fr); }
+  .grid--cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.stack { display: flex; flex-direction: column; gap: var(--space-6); }
+.row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.row--tight { gap: var(--space-1); }
+.spacer { flex: 1 1 auto; }
+.section-title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-heading-4-size); line-height: var(--text-heading-4-line-height);
+  font-weight: var(--text-heading-4-weight);
+}
+.muted { color: var(--color-text-secondary); }
+.dim { color: var(--color-text-tertiary); }
+.mono { font-family: var(--font-family-mono); font-size: var(--text-code-size); }
+.prose { max-width: 68ch; font-size: var(--text-body-lg-size); line-height: var(--text-body-lg-line-height); }
+
+/* ── Table ─────────────────────────────────────────────────────────────────── */
+.tablewrap { overflow-x: auto; }
+.table { inline-size: 100%; border-collapse: separate; border-spacing: 0;
+  font-size: var(--table-cell-typography-size); }
+.table caption { text-align: start; }
+.table th, .table td {
+  padding: var(--cell-py, var(--space-2)) var(--table-cell-padding-x);
+  border-block-end: var(--border-width-hairline) solid var(--table-gridline);
+  text-align: start; vertical-align: middle;
+}
+.table thead th {
+  position: sticky; inset-block-start: 0; z-index: var(--z-sticky);
+  background: var(--table-header-bg); color: var(--table-header-fg);
+  font-size: var(--table-header-typography-size);
+  font-weight: var(--table-header-typography-weight);
+  letter-spacing: var(--table-header-typography-tracking);
+  white-space: nowrap;
+}
+.table tbody tr { height: var(--row-h, var(--size-row-default)); background: var(--table-row-bg); }
+@media (hover: hover) and (pointer: fine) {
+  .table tbody tr:hover { background: var(--table-row-bg-hover); }
+}
+.table tbody tr[aria-selected="true"] { background: var(--table-row-bg-selected); }
+.table tbody tr[aria-selected="true"]:hover { background: var(--table-row-bg-selected-hover); }
+.table td.num, .table th.num { text-align: end; }
+.table tbody tr:focus-visible { outline: var(--border-width-medium) solid var(--color-border-focus);
+  outline-offset: -2px; }
+.rowactions { display: flex; gap: 2px; justify-content: flex-end; opacity: 0;
+  transition: opacity var(--duration-instant) var(--easing-ease-out); }
+@media (hover: hover) and (pointer: fine) { .table tbody tr:hover .rowactions { opacity: 1; } }
+.table tbody tr:focus-within .rowactions { opacity: 1; }
+@media (pointer: coarse) { .rowactions { opacity: 1; } }
+
+.prodcell { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.thumb {
+  flex: 0 0 auto; display: grid; place-items: center;
+  inline-size: 32px; block-size: 32px; border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle); color: var(--color-text-tertiary);
+  box-shadow: inset 0 0 0 1px var(--color-overlay-image);
+}
+.thumb--lg { inline-size: 56px; block-size: 56px; border-radius: var(--radius-md); }
+/* display:block so the SKU always sits on its own line — as inline spans they reflowed
+   together and the SKU ended up beside the name whenever a badge changed the wrap point. */
+/* Regular, not semibold: the product name is content, not a heading. Its column
+   position and the mono SKU beneath it already identify it. */
+.prodcell__name { display: block; font-weight: var(--font-weight-regular); }
+.prodcell__meta { display: block; font-size: var(--text-caption-size);
+  color: var(--color-text-tertiary); font-family: var(--font-family-mono); }
+
+/* ── Bulk bar: replaces the toolbar in place, never pushes content ─────────── */
+/* ── Tabs ──────────────────────────────────────────────────────────────────── */
+.tabs { display: flex; gap: 0; border-block-end: var(--border-width-hairline) solid var(--tab-border);
+  overflow-x: auto; }
+.tab {
+  position: relative; flex: 0 0 auto;
+  height: var(--tab-height); padding-inline: var(--tab-padding-x);
+  display: inline-flex; align-items: center; gap: var(--tab-gap);
+  border: 0; background: none; cursor: pointer;
+  font-family: inherit; font-size: var(--tab-typography-size); color: var(--tab-fg);
+}
+@media (hover: hover) and (pointer: fine) { .tab:hover { color: var(--tab-fg-active); } }
+.tab[aria-selected="true"] { color: var(--tab-fg-active); font-weight: var(--font-weight-semibold); }
+.tab[aria-selected="true"]::after {
+  content: ''; position: absolute; inset-inline: var(--space-3); inset-block-end: -1px;
+  block-size: var(--tab-indicator-height); background: var(--tab-indicator-color);
+  border-start-start-radius: var(--radius-xs); border-start-end-radius: var(--radius-xs);
+}
+.tabpanel { padding-block-start: var(--space-6); }
+
+/* ── Accordion ─────────────────────────────────────────────────────────────── */
+.acc { border-block-end: var(--border-width-hairline) solid var(--color-border-subtle); }
+.acc__btn {
+  inline-size: 100%; display: flex; align-items: center; gap: var(--space-3);
+  min-height: var(--size-control-lg); padding: var(--space-2) 0;
+  background: none; border: 0; cursor: pointer; font-family: inherit;
+  font-size: var(--text-heading-5-size); font-weight: var(--text-heading-5-weight);
+  color: var(--color-text-primary); text-align: start;
+  border-radius: var(--radius-sm);
+}
+.acc__chev { transition: rotate var(--duration-normal) var(--easing-ease-in-out); }
+.acc__btn[aria-expanded="true"] .acc__chev { rotate: 180deg; }
+.acc__panel { display: grid; grid-template-rows: 0fr;
+  transition: grid-template-rows var(--duration-normal) var(--easing-ease-in-out); }
+.acc__panel[data-open="true"] { grid-template-rows: 1fr; }
+.acc__inner { overflow: hidden; }
+
+/* ── Specification list: a dl, not a table ─────────────────────────────────── */
+.speclist { margin: 0 0 var(--space-4); display: grid; grid-template-columns: 40% 1fr;
+  font-size: var(--text-body-md-size); }
+.speclist dt, .speclist dd {
+  margin: 0; padding: var(--space-2) 0;
+  border-block-end: var(--border-width-hairline) solid var(--color-border-subtle);
+}
+.speclist dt { color: var(--color-text-secondary); padding-inline-end: var(--space-4); }
+.speclist dd { font-weight: var(--font-weight-regular); }
+
+/* ── Proposals list ────────────────────────────────────────────────────────── */
+
+/* The landing page for Proposals. It reuses .cathead, .searchbox, .filtbar and
+   .filt from the Catalog rather than growing a parallel set: both are "a list of
+   records you search and filter", and an estimator moving between them should not
+   have to learn two headers. */
+
+/* The create action is a plain .btn — a bare + icon needed its label read out of an
+   aria-label, so the one thing the button did was the one thing it did not say. */
+
+/* Count on one end, sort on the other. Overline case, so it reads as a label for
+   the list rather than as another row in it. */
+.plistmeta {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-4); flex-wrap: wrap;
+  margin-block: var(--space-5) var(--space-3);
+  font-size: var(--text-overline-size); line-height: var(--text-overline-line-height);
+  font-weight: var(--text-overline-weight); letter-spacing: var(--text-overline-tracking);
+  text-transform: uppercase; color: var(--color-text-secondary);
+}
+.plistmeta__count { font-variant-numeric: tabular-nums; }
+/* The sort control is a menu, but not a filter — it never narrows the list, so it
+   does not get a filter pill's fill or its applied state. */
+.filt__btn--bare {
+  height: auto; padding: 0; background: none; border: 0;
+  color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit;
+  gap: var(--space-1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .filt__btn--bare:hover { background: none; color: var(--color-text-primary); }
+}
+/* Pushed to the far end of the filter bar. Sort sits in the same row as the filters
+   because it is the same kind of control, but it answers a different question —
+   which order, not which proposals — so the gap keeps it from reading as a fifth
+   filter. `auto` rather than a fixed margin, so it holds the end however many
+   filters are beside it. */
+.filt--end { margin-inline-start: auto; }
+/* Right-aligned button, so its menu has to hang from the right edge or it runs off.
+   The case and tracking resets are inherited-value guards: this control is styled
+   to inherit its row's typography, and the menu must not inherit it too — a row set
+   in overline caps would otherwise render the sort options in caps as well. */
+.filt--end .menu {
+  inset-inline-start: auto; inset-inline-end: 0;
+  text-transform: none; letter-spacing: normal;
+  font-weight: var(--font-weight-regular);
+}
+
+.plist { display: flex; flex-direction: column; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
+
+/* propcard, not pcard — .pcard is already the catalog's product card. */
+.propcard {
+  position: relative; display: flex; align-items: flex-start;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-6);
+  padding-inline-start: var(--space-8);
+  background: var(--card-bg);
+  border: var(--border-width-hairline) solid var(--card-border);
+  border-radius: var(--radius-lg);
+  color: inherit; text-decoration: none;
+  /* Clips the accent bar to the rounded corner. */
+  overflow: hidden;
+  transition: border-color var(--duration-fast) var(--easing-ease-out),
+              box-shadow var(--duration-fast) var(--easing-ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .propcard:hover { border-color: var(--color-border-strong); box-shadow: var(--shadow-elevation-1); }
+}
+/* Status as a colour bar down the edge. It repeats what the pill on the right
+   already says — deliberately: the bar is what lets you find the accepted ones
+   while scrolling, and colour is never the only carrier, since the pill spells
+   the status out in words. */
+.propcard::before {
+  content: ''; position: absolute; inset-block: 0; inset-inline-start: 0;
+  inline-size: 4px; background: var(--propcard-bar);
+}
+.propcard[data-status="draft"],
+.propcard[data-status="expired"]   { --propcard-bar: var(--color-border-strong); }
+.propcard[data-status="submitted"],
+.propcard[data-status="changes"]   { --propcard-bar: var(--color-chart-status-warning); }
+.propcard[data-status="accepted"]  { --propcard-bar: var(--color-chart-status-good); }
+
+/* All spans — the card is one <a>, so its parts cannot be block elements. */
+.propcard__main { display: block; flex: 1 1 auto; min-width: 0; }
+.propcard__meta { display: block; font-size: var(--text-body-sm-size); color: var(--color-text-tertiary); }
+.propcard__title {
+  display: block; margin-block-start: 2px;
+  font-size: var(--text-heading-4-size); line-height: var(--text-heading-4-line-height);
+  font-weight: var(--font-weight-semibold); color: var(--color-text-primary);
+}
+/* The value sits inside the title at the same weight: on this page the customer
+   and the number are one fact — whose quote, and for how much. */
+.propcard__value { font-variant-numeric: tabular-nums; }
+.propcard__sub {
+  display: block; margin-block-start: var(--space-1);
+  font-size: var(--text-body-md-size); line-height: var(--text-body-md-line-height);
+  color: var(--color-text-secondary);
+  /* Site addresses run long and have no break opportunity inside a token. */
+  overflow-wrap: anywhere;
+}
+.propcard__side {
+  /* flex-end, not stretch. Stretch made every child as wide as the widest one —
+     so the pill was sized by the timestamp beneath it ("Last modified 6 minutes
+     ago") and ran on long past its own label. */
+  flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end;
+  gap: var(--space-2); text-align: end;
+}
+.propcard__stamp { font-size: var(--text-caption-size); color: var(--color-text-tertiary); }
+
+/* Every pill is the same neutral: the dot carries the status, so the statuses stay
+   distinguishable from each other without four competing fills down the right edge. */
+.pstatus {
+  /* Sized by its own contents. It previously carried min-inline-size:200px to make
+     the pills form a column, but a fixed floor plus a left-aligned dot and label
+     is not a wide pill — it is 16px of padding on one side and 120px of dead space
+     on the other. */
+  display: inline-flex; align-items: center; gap: var(--space-3);
+  block-size: var(--size-control-md);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-subtle);
+  border: var(--border-width-hairline) solid var(--color-border-subtle);
+  font-size: var(--text-body-md-size); color: var(--color-text-secondary);
+}
+
+/* Below the two-column breakpoint the status column would squeeze the title to a
+   few characters, so it moves under the text instead. */
+@media (max-width: 720px) {
+  .propcard { flex-direction: column; gap: var(--space-3); }
+  .propcard__side { align-items: flex-start; text-align: start; }
+}
+
+/* ── Proposals: the activity rail ──────────────────────────────────────────── */
+
+/* The list and a column of what has just happened to it. The rail is second in
+   the source and to the right on screen: the list is what the page is FOR, and a
+   reader arriving with a proposal in mind should reach it — and the keyboard
+   should reach it — before the running commentary beside it. */
+.propgrid {
+  display: grid; grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--space-8); align-items: start;
+}
+/* Sticks under .cathead, which is itself sticky at the top of the scrollport —
+   the same arrangement, and the same measured height, that .sum uses under
+   .pagehead. The rail then holds its position while the list scrolls past it,
+   which is the only reason to put an activity feed beside a list rather than
+   under it. Capped and scrolled inside itself so a long feed cannot outrun the
+   viewport and strand its own last rows below the fold. */
+.propgrid__rail {
+  position: sticky;
+  inset-block-start: calc(var(--pagehead-h, 72px) + var(--space-4));
+  max-block-size: calc(100dvh - var(--size-shell-topbar) - var(--pagehead-h, 72px) - var(--space-12));
+  overflow-y: auto;
+  /* A rule, not a card: the feed is a second reading of the same list, not a
+     separate object sitting next to it. */
+  padding-inline-start: var(--space-6);
+  border-inline-start: var(--border-width-hairline) solid var(--color-border-subtle);
+}
+.actrail__title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-heading-4-size); line-height: var(--text-heading-4-line-height);
+  font-weight: var(--font-weight-semibold); color: var(--color-text-secondary);
+}
+.actrail { list-style: none; margin: 0; padding: 0; }
+.actrail__row + .actrail__row { border-block-start: var(--border-width-hairline) solid var(--color-border-subtle); }
+/* The whole row is the link. Every entry names a proposal, and "open the thing
+   this happened to" is the only thing anyone wants from a feed like this. */
+.actrail__link {
+  display: flex; align-items: flex-start; gap: var(--space-3);
+  padding: var(--space-3) var(--space-2);
+  border-radius: var(--radius-md);
+  color: inherit; text-decoration: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .actrail__link:hover { background: var(--color-bg-subtle); }
+}
+.actrail__body { min-width: 0; flex: 1 1 auto; }
+.actrail__head { display: flex; align-items: baseline; gap: var(--space-2); }
+.actrail__who {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-body-md-size); font-weight: var(--font-weight-semibold);
+}
+/* Pushed to the end and never squeezed: a timestamp that wraps or truncates has
+   said nothing, whereas a clipped name is still recognisable from its first word. */
+.actrail__when {
+  margin-inline-start: auto; flex: 0 0 auto;
+  font-size: var(--text-caption-size); color: var(--color-text-tertiary);
+}
+/* Event and record on one line, and only one of them is coloured — the event is
+   what happened, the reference is a record you can go and open, which is the same
+   distinction .tl__detail--link draws in the full history. */
+.actrail__what {
+  display: block; margin-block-start: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-body-sm-size); color: var(--color-text-secondary);
+}
+.actrail__ref { color: var(--color-text-brand); }
+.actrail__empty {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-body-sm-size); color: var(--color-text-tertiary);
+}
+
+/* Under this width the rail would be a column of ellipses beside a list that has
+   itself run out of room. It drops below the proposals instead — still on the
+   page, no longer competing with it — and gives up the sticky behaviour, which
+   means nothing once it is no longer beside anything. */
+@media (max-width: 1080px) {
+  .propgrid { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+  .propgrid__rail {
+    position: static; max-block-size: none; overflow: visible;
+    padding-inline-start: 0;
+    border-inline-start: 0;
+    padding-block-start: var(--space-6);
+    border-block-start: var(--border-width-hairline) solid var(--color-border-subtle);
+  }
+}
+
+/* ── New proposal: pill fields and their option menus ─────────────────────── */
+
+/* Fields sit side by side. Explicit columns rather than auto-fit, because the
+   conditional "Expires on" field has to land in the SECOND column — under the
+   Expiry pill it belongs to. auto-fit would flow it into the next free cell,
+   which is under Salesperson. */
+.npgrid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: var(--space-4) var(--space-5); align-items: start;
+}
+.npgrid__col2 { grid-column: 2; }
+/* One column below this, where two pills would be too narrow to read their own
+   values. The second-column placement has to be released with it. */
+@media (max-width: 700px) {
+  .npgrid { grid-template-columns: 1fr; }
+  .npgrid__col2 { grid-column: 1; }
+}
+
+/* A labelled pill that opens a single-select menu. The label lives INSIDE the
+   control rather than above it, so the field reads as a sentence — "Expiry: No
+   Expiry" — and the answer is legible without reading a separate caption.
+   position:relative anchors the menu; the card does not clip it. */
+.pillfield { position: relative; }
+.pillfield__btn {
+  display: flex; align-items: center; gap: var(--space-3); inline-size: 100%;
+  min-block-size: var(--size-control-lg);
+  padding-inline: var(--space-5);
+  border: var(--border-width-hairline) solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-subtle); color: var(--color-text-primary);
+  font-family: inherit; font-size: var(--text-body-md-size); text-align: start;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pillfield__btn:hover { border-color: var(--color-border-control); }
+}
+.pillfield__btn[aria-expanded="true"] { border-color: var(--color-border-strong); }
+.pillfield__label { flex: 0 0 auto; color: var(--color-text-secondary); }
+/* The value is the answer, so it carries the weight; it also takes the free space
+   so the chevron stays pinned to the end of the pill. */
+.pillfield__value { flex: 1 1 auto; min-width: 0; font-weight: var(--font-weight-semibold);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pillfield__btn > .i:last-child { flex: 0 0 auto; color: var(--color-text-secondary); }
+.pillfield .menu { min-inline-size: 260px; }
+
+/* A Client or Location panel. Same grey fill as a pill field, because it answers a
+   field on the same form — it is only taller because the answer has more than one
+   line to it. */
+/* A CONTAINER, and this is the whole reason the location card used to break. The card
+   sits in a cell of .npgrid, inside the form column of .sumgrid — so its width is a
+   fraction of a fraction of the viewport, and the viewport width says almost nothing
+   about it. On a 1280 laptop the card was 334px wide while the viewport was nowhere
+   near any max-width rule that would have helped, and the fixed 190px map left the
+   address about 18px to render "303 E. Kensington Road" in. It came out one character
+   per line, four hundred pixels tall.
+   Sized against the card itself, the map gets out of the way when the card is small,
+   whatever the viewport is doing. */
+.recordcard {
+  container-type: inline-size;
+  position: relative; display: flex; align-items: stretch; overflow: hidden;
+  min-block-size: 132px;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-subtle);
+  border: var(--border-width-hairline) solid transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .recordcard:hover { border-color: var(--color-border-control); }
+}
+/* The stretched-hit pattern already used by the product card: the whole panel is
+   one button, laid over the text, with the corner action stacked above it. Nesting
+   a real button inside another is invalid HTML and the corner action would be
+   unreachable. */
+.recordcard__hit {
+  position: absolute; inset: 0; z-index: 1;
+  border: 0; background: none; cursor: pointer;
+  border-radius: inherit;
+}
+.recordcard__body {
+  position: relative; z-index: 0;
+  /* 14rem fits "303 E. Kensington Road" on ONE line at heading-4. The body claims it
+     before the map takes a share, which is the opposite of what used to happen:
+     min-width:0 let the body collapse to nothing against a rigid map. Measured, not
+     guessed — at 12rem the same address broke after "Kensington" on a 1600 screen. */
+  flex: 1 1 auto; min-inline-size: 14rem;
+  display: flex; flex-direction: column; gap: var(--space-1);
+  padding: var(--space-5);
+}
+.recordcard__label { font-size: var(--text-body-md-size); color: var(--color-text-secondary); }
+.recordcard__name {
+  font-size: var(--text-heading-4-size); line-height: var(--text-heading-4-line-height);
+  font-weight: var(--font-weight-semibold); color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+.recordcard__name--empty { font-weight: var(--font-weight-regular); color: var(--color-text-tertiary); }
+.recordcard__line { font-size: var(--text-body-md-size); color: var(--color-text-primary); }
+.recordcard__edit {
+  position: absolute; z-index: 2;
+  inset-block-start: var(--space-3); inset-inline-end: var(--space-3);
+  color: var(--color-text-secondary);
+}
+/* Flush to the panel's right and bottom edges, as in the reference. 190px is the size
+   it wants; `0 1` lets it give room back rather than take it, so between the two
+   widths below it narrows to a strip instead of squeezing the address. */
+.recordcard__map { position: relative; z-index: 0; flex: 0 1 190px; min-inline-size: 0; align-self: stretch; }
+.recordcard__map svg { display: block; inline-size: 100%; block-size: 100%; }
+/* Under 340px the card is all address and there is nothing left to give. The map is
+   decoration — the address is the information — so it is the part that goes.
+   Queries the CARD, not the viewport: see the note on .recordcard. */
+@container (max-width: 340px) { .recordcard__map { display: none; } }
+
+/* ── Client and location dialogs ──────────────────────────────────────────── */
+
+.modal--lg { max-inline-size: var(--size-modal-lg); }
+.modal--sm { max-inline-size: var(--size-modal-sm); }
+
+/* Stacked, full-width buttons. For the dialogs that pose a QUESTION with two real
+   answers — copy the items or start blank, cancel or delete — rather than a form
+   with a Cancel beside a Save. Side by side, two long answers set as tightly as
+   the footer allows read as one control cut in half. */
+.modal__foot--stack { flex-direction: column; gap: var(--space-2); }
+/* Under a centred head, the buttons centre too — flush right below a centred
+   heading reads as two different dialogs stacked. */
+.modal__foot--center { justify-content: center; }
+
+/* The circle behind the mark on a destructive confirmation. Colour is the last
+   thing carrying the warning here, not the first: the heading says "Delete Entire
+   Area?" and the body counts what goes with it. */
+.modal__alarm {
+  display: grid; place-items: center;
+  inline-size: 64px; block-size: 64px; border-radius: var(--radius-circle);
+  background: var(--color-surface-error-subtle); color: var(--color-text-error);
+  margin-block-end: var(--space-2);
+}
+
+/* ── Pick tiles ────────────────────────────────────────────────────────────────
+   Choosing a proposal to copy into. A whole proposal card as the control, because
+   picking the right one means reading the customer, the value and the state — a
+   row of titles would make the reader open each to tell two "Nilax Patel" quotes
+   apart. The radio is the real input and stays in the accessibility tree. */
+.picklist--tiles { gap: var(--space-2); }
+.picktile {
+  display: flex; align-items: center; gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-md); cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) { .picktile:hover { background: var(--color-bg-subtle); } }
+/* Same arrangement as the group tiles, and for the same reason: selection is a
+   shadow so it cannot be overwritten by the focus ring, and the ring sits clear of
+   the tile so the two can never be mistaken for each other. */
+.picktile--on {
+  border-color: var(--color-surface-brand-solid);
+  box-shadow: inset 0 0 0 1px var(--color-surface-brand-solid);
+  background: var(--color-surface-brand-subtle);
+}
+.picktile:focus-within { outline: 2px solid var(--color-border-focus); outline-offset: 3px; }
+.picktile__main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.picktile__side { flex: 0 0 auto; display: flex; flex-direction: column;
+  align-items: flex-end; gap: var(--space-1); }
+/* Marks the proposal the area is being copied FROM. Copying into it is allowed —
+   a second, differently priced version of the same room — so this says which one
+   it is rather than removing it from the list. */
+.picktile__current {
+  font-weight: var(--font-weight-semibold); color: var(--color-text-brand);
+  text-transform: uppercase; letter-spacing: var(--text-overline-tracking);
+}
+/* Centred head with an eyebrow: the eyebrow names the KIND of record and the title
+   names the record, so the heading can be the client's own name without losing what
+   the dialog is for. */
+.modal__head--center { flex-direction: column; align-items: center; text-align: center;
+  gap: var(--space-1); padding-block-start: var(--modal-padding); }
+.modal__head--center .modal__title { flex: 0 0 auto; }
+.modal__eyebrow {
+  font-size: var(--text-overline-size); line-height: var(--text-overline-line-height);
+  font-weight: var(--text-overline-weight); letter-spacing: var(--text-overline-tracking);
+  text-transform: uppercase; color: var(--color-text-secondary);
+}
+/* Destructive, so it is never a filled button sitting next to Save — it reads as
+   text and takes a confirmation before it does anything. */
+.modal__remove {
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font-family: inherit; font-size: var(--text-body-md-size);
+  color: var(--color-text-error); text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.modal__x { position: absolute; inset-block-start: var(--space-4); inset-inline-end: var(--space-4); }
+/* On EVERY modal head, not only the large one. The close button is positioned
+   against its head, and heads that were not positioned left it resolving against
+   whatever ancestor happened to be — which put the × of every small dialog
+   somewhere other than its corner. */
+.modal__head { position: relative; }
+
+/* ── Collapsible form section ─────────────────────────────────────────────── */
+
+/* The heading IS the control. A <button> cannot contain an <h2> — its content model
+   is phrasing only — so the heading wraps the button rather than the other way
+   round, which also keeps the section in the document outline when collapsed. */
+.sectionhead { margin: 0; }
+.sectionhead__btn {
+  display: flex; align-items: center; gap: var(--space-3);
+  inline-size: 100%; padding: var(--space-4) var(--card-padding-default);
+  border: 0; border-block-end: var(--border-width-hairline) solid var(--color-border-subtle);
+  background: none; cursor: pointer;
+  font-family: inherit; font-size: var(--text-heading-3-size);
+  font-weight: var(--font-weight-semibold); color: var(--color-text-primary);
+  text-align: start; border-start-start-radius: var(--card-radius); border-start-end-radius: var(--card-radius);
+}
+/* Collapsed, the rule would be a line under nothing. */
+.sectionhead__btn[aria-expanded="false"] { border-block-end-color: transparent; }
+.sectionhead__btn > .i { flex: 0 0 auto; color: var(--color-text-secondary);
+  transition: rotate var(--duration-fast) var(--easing-ease-out); }
+.sectionhead__btn[aria-expanded="false"] > .i { rotate: -90deg; }
+@media (prefers-reduced-motion: reduce) { .sectionhead__btn > .i { transition: none; } }
+
+/* ── Cover page ───────────────────────────────────────────────────────────── */
+
+.cover { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); align-items: start; }
+@media (max-width: 760px) { .cover { grid-template-columns: 1fr; gap: var(--space-6); } }
+.cover__label {
+  display: block; margin-block-end: var(--space-3);
+  font-size: var(--text-overline-size); line-height: var(--text-overline-line-height);
+  font-weight: var(--text-overline-weight); letter-spacing: var(--text-overline-tracking);
+  text-transform: uppercase; color: var(--color-text-secondary);
+}
+/* inline-block, so the edit button anchors to the image's own edge rather than to
+   the width of the column it happens to sit in. */
+.coverart { position: relative; display: inline-block; max-inline-size: 300px; }
+.coverart img { display: block; inline-size: 100%; block-size: auto; border-radius: var(--radius-md); }
+.coverart__edit {
+  position: absolute; inset-block-end: calc(var(--space-2) * -1); inset-inline-end: calc(var(--space-2) * -1);
+  display: grid; place-items: center;
+  inline-size: var(--size-control-md); block-size: var(--size-control-md);
+  border: var(--border-width-hairline) solid var(--color-border-subtle);
+  border-radius: var(--radius-circle);
+  background: var(--color-bg-raised); color: var(--color-text-primary);
+  box-shadow: var(--shadow-elevation-1); cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) { .coverart__edit:hover { background: var(--color-bg-subtle); } }
+/* Empty state: a dashed frame the same size the image will be, so choosing one does
+   not shove the rest of the section down the page. */
+.coverart--empty {
+  display: grid; place-items: center; inline-size: 100%; max-inline-size: 300px; aspect-ratio: 300 / 162;
+  border: var(--border-width-medium) dashed var(--color-border-control);
+  border-radius: var(--radius-md);
+  background: none; color: var(--color-text-secondary);
+  font-family: inherit; font-size: var(--text-body-md-size); cursor: pointer;
+}
+.cover__logo img { display: block; block-size: 64px; inline-size: auto; }
+.cover__addr { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+  margin-block-start: var(--space-5); }
+
+/* ── Project description ─────────────────────────────────────────────────── */
+
+.descbar { display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-4); margin-block-end: var(--space-3); }
+/* Read-only content in the page. Numbers stay outside the text block so a wrapped
+   clause lines up under its own first word rather than under its number. */
+.desc { font-size: var(--text-body-md-size); line-height: var(--text-body-md-line-height);
+  color: var(--color-text-primary); }
+.desc p { margin: 0 0 var(--space-4); }
+.desc ol, .desc ul { margin: 0 0 var(--space-5); padding-inline-start: var(--space-8); }
+.desc li { margin-block-end: var(--space-2); padding-inline-start: var(--space-1); }
+.desc li::marker { color: var(--color-text-secondary); }
+.desc a { color: var(--color-text-brand); }
+.desc > :last-child { margin-block-end: 0; }
+
+/* ── Rich text editor ─────────────────────────────────────────────────────── */
+
+/* The widest dialog in the app: a large one (720px), then +50% twice — 1620px.
+   Expressed against the token rather than as a flat number so it stays in
+   proportion if the scale moves. The description is prose with 12 numbered clauses
+   in it, and a narrow column turns each clause into six short lines that are harder
+   to read and much harder to scan.
+
+   This is a ceiling, not a width. `.modal` is inline-size:100% and the scrim adds
+   var(--space-6) either side, so on any window narrower than about 1670px the
+   window is what decides — the dialog simply fills it. */
+.modal--rte { max-inline-size: calc(var(--size-modal-lg) * 2.25); }
+
+.rte__bar {
+  display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap;
+  padding: var(--space-2) var(--modal-padding);
+  border-block: var(--border-width-hairline) solid var(--color-border-subtle);
+}
+.rte__btn {
+  display: inline-grid; place-items: center;
+  inline-size: var(--size-control-md); block-size: var(--size-control-md);
+  border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--color-text-secondary); cursor: pointer;
+  font-family: inherit; font-size: var(--text-body-md-size);
+}
+@media (hover: hover) and (pointer: fine) { .rte__btn:hover { background: var(--menu-item-bg-hover); } }
+/* Reflects the format at the caret, so the toolbar describes the text you are in
+   rather than only the last button pressed. */
+.rte__btn[aria-pressed="true"] { background: var(--color-state-selected-bg); color: var(--color-state-selected-fg); }
+.rte__sep { inline-size: var(--border-width-hairline); block-size: 20px;
+  background: var(--color-border-default); margin-inline: var(--space-2); }
+
+.rte__area {
+  min-block-size: 40dvh; padding: var(--space-5) var(--modal-padding);
+  outline: none; overflow-y: auto;
+  font-size: var(--text-body-md-size); line-height: var(--text-body-md-line-height);
+  color: var(--color-text-primary);
+}
+.rte__area:focus-visible { outline: none; }
+.rte__area p { margin: 0 0 var(--space-4); }
+.rte__area ol, .rte__area ul { margin: 0 0 var(--space-5); padding-inline-start: var(--space-8); }
+.rte__area li { margin-block-end: var(--space-2); }
+/* The raw markup, for when the visual editor cannot express what is needed. */
+.rte__code {
+  inline-size: 100%; min-block-size: 40dvh; resize: vertical;
+  padding: var(--space-4) var(--modal-padding);
+  border: 0; outline: none; background: var(--color-bg-sunken);
+  font-family: var(--font-family-mono); font-size: var(--text-code-sm-size);
+  color: var(--color-text-primary);
+}
+/* Appears only while a link is being added, so the toolbar is not permanently
+   carrying an input nobody is using. */
+.rte__link { display: flex; align-items: center; gap: var(--space-2); flex: 1 1 240px; }
+.rte__link .input { flex: 1 1 auto; min-inline-size: 0; height: var(--size-control-sm); }
+
+/* ── Image picker ─────────────────────────────────────────────────────────── */
+
+/* Centred tabs with the close button pinned — the head is a grid so the tabs stay
+   centred on the dialog rather than on the space left over beside the X. */
+.imgpick__head {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  padding: var(--space-4) var(--modal-padding);
+}
+.imgpick__head .seg { grid-column: 2; }
+.imgpick__head .iconbtn { grid-column: 3; justify-self: end; }
+.seg--pill, .seg--pill .seg__opt { border-radius: var(--radius-pill); }
+.seg--pill .seg__opt { padding-inline: var(--space-5); height: var(--size-control-md); }
+
+.imggroup + .imggroup { margin-block-start: var(--space-6); }
+.imggroup__label {
+  display: block; margin-block-end: var(--space-3);
+  font-size: var(--text-overline-size); font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-tracking); text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+.imggrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-4); }
+.imgtile {
+  position: relative; display: block; padding: 0; overflow: hidden;
+  aspect-ratio: 300 / 162;
+  border: var(--border-width-hairline) solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-raised); cursor: pointer;
+}
+.imgtile img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+@media (hover: hover) and (pointer: fine) { .imgtile:hover { border-color: var(--color-border-strong); } }
+/* Selected: the image dims, the word Unselect says what a second click does, and a
+   tick marks it. Three signals, because a border alone reads as hover. */
+.imgtile[aria-pressed="true"] { border-color: var(--color-state-selected-border); }
+.imgtile[aria-pressed="true"] img { opacity: 0.45; }
+.imgtile__state {
+  position: absolute; inset: 0; display: none; place-items: center;
+  font-size: var(--text-body-sm-size); font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+.imgtile[aria-pressed="true"] .imgtile__state { display: grid; }
+.imgtile__state span {
+  padding: var(--space-1) var(--space-4); border-radius: var(--radius-pill);
+  background: var(--color-bg-raised); box-shadow: var(--shadow-elevation-1);
+}
+.imgtile__tick {
+  position: absolute; inset-block-end: var(--space-2); inset-inline-start: var(--space-2);
+  display: none; place-items: center; inline-size: 20px; block-size: 20px;
+  border-radius: var(--radius-circle);
+  background: var(--color-state-selected-border); color: var(--color-text-inverse);
+}
+.imgtile[aria-pressed="true"] .imgtile__tick { display: grid; }
+
+.imgadd { border-block-start: var(--border-width-hairline) solid var(--color-border-subtle);
+  padding: var(--space-5) var(--modal-padding); }
+.imgadd__row { display: flex; align-items: center; gap: var(--space-3); margin-block-start: var(--space-4); }
+.imgadd__row .input { flex: 1 1 auto; min-inline-size: 0; }
+
+/* ── Proposal history timeline ────────────────────────────────────────────── */
+
+.timeline { list-style: none; margin: 0; padding: 0; }
+.tl {
+  display: grid; grid-template-columns: minmax(0, 200px) 24px minmax(0, 1fr);
+  column-gap: var(--space-5);
+  /* The rail has to be continuous, so the row supplies the height rather than a
+     margin between rows — a gap would leave the line broken between events. */
+  padding-block-end: var(--space-8);
+}
+.tl:last-child { padding-block-end: 0; }
+.tl__who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tl__actor {
+  font-size: var(--text-body-md-size); font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary); overflow-wrap: anywhere;
+}
+.tl__at { font-size: var(--text-body-sm-size); color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums; }
+
+/* The dot sits on a line that runs the full height of the row; the last row stops
+   it so the timeline does not trail off past its final event. */
+.tl__rail { position: relative; display: flex; justify-content: center; }
+.tl__rail::before {
+  content: ''; position: absolute; inset-block: 6px -1px; inline-size: 1px;
+  background: var(--color-border-default);
+}
+.tl:last-child .tl__rail::before { display: none; }
+.tl__dot {
+  position: relative; z-index: 1; margin-block-start: 6px;
+  inline-size: 12px; block-size: 12px; border-radius: var(--radius-circle);
+  background: var(--color-bg-raised);
+  box-shadow: inset 0 0 0 3px var(--color-text-primary);
+}
+/* The events that CLOSE a proposal, one way or the other. Colour AND the word
+   itself carry each of them — a coloured dot alone would be the only thing
+   distinguishing the most important entries in the log, and colour is not something
+   to say it in once. The three are told apart deliberately: accepting a proposal,
+   being turned down and finishing the job are different endings. */
+.tl__dot--success { box-shadow: inset 0 0 0 3px var(--color-text-success); }
+.tl__dot--danger  { box-shadow: inset 0 0 0 3px var(--color-text-error); }
+.tl__dot--strong  { box-shadow: inset 0 0 0 3px var(--color-text-primary); }
+
+.tl__what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tl__head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.tl__event {
+  font-size: var(--text-heading-4-size); line-height: var(--text-heading-4-line-height);
+  font-weight: var(--font-weight-semibold); color: var(--color-text-primary);
+}
+/* AFTER .tl__event, not before it. Both are one class deep, so source order is the
+   whole of the cascade here — placed above, this loses to the base rule's
+   color:primary and the event stays black under a green dot. */
+.tl__event--success { color: var(--color-text-success); }
+.tl__event--danger  { color: var(--color-text-error); }
+/* Completed is already primary ink — declared so the modifier exists for every
+   mood rather than one of the three silently falling through to the base rule. */
+.tl__event--strong  { color: var(--color-text-primary); }
+.tl__detail { font-size: var(--text-body-md-size); color: var(--color-text-secondary); }
+/* The detail names a record — a client, an address — rather than describing what
+   happened, so it takes the colour records take everywhere else. */
+.tl__detail--link { color: var(--color-text-brand); }
+/* Says the entry was reconstructed from the proposal's own fields, not read from
+   a log. Without it a derived date reads as a recorded one. */
+.tl__derived { font-size: var(--text-caption-size); color: var(--color-text-tertiary); }
+.tl__act {
+  display: inline-grid; place-items: center; flex: 0 0 auto;
+  inline-size: var(--size-control-md); block-size: var(--size-control-md);
+  border: 0; border-radius: var(--radius-circle);
+  background: var(--color-bg-subtle); color: var(--color-text-primary);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tl__act:hover { background: var(--color-bg-sunken); }
+}
+
+@media (max-width: 620px) {
+  /* The actor column would be a few characters wide here, so the whole entry
+     stacks and the rail is dropped rather than left decorating one column. */
+  .tl { grid-template-columns: 1fr; row-gap: var(--space-2); padding-block-end: var(--space-6); }
+  .tl__rail { display: none; }
+}
+
+.picklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.picklist__btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  inline-size: 100%; text-align: start;
+  padding: var(--space-3) var(--space-4);
+  border: 0; background: none; border-radius: var(--radius-md);
+  font-family: inherit; color: var(--color-text-primary); cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) { .picklist__btn:hover { background: var(--menu-item-bg-hover); } }
+.picklist__btn[aria-current="true"] { background: var(--color-state-selected-bg); color: var(--color-state-selected-fg); }
+.picklist__name { font-size: var(--text-body-md-size); font-weight: var(--font-weight-semibold); }
+.picklist__sub { font-size: var(--text-body-sm-size); color: var(--color-text-secondary); }
+.picklist__btn[aria-current="true"] .picklist__sub { color: inherit; }
+
+/* Form rows. Named by how many columns they hold rather than by the fields in
+   them, so a row can be re-ordered without renaming its class. */
+.formgrid { display: grid; gap: var(--space-4); }
+.formgrid--2 { grid-template-columns: 1fr 1fr; }
+.formgrid--3 { grid-template-columns: 1fr 1fr 1fr; }
+@media (max-width: 620px) {
+  .formgrid--2, .formgrid--3 { grid-template-columns: 1fr; }
+}
+/* Person / Company. A radiogroup, not a segmented control: it decides what the
+   record IS, and the two are mutually exclusive answers to one question. */
+.kindpick { display: flex; justify-content: center; gap: var(--space-6); margin-block-end: var(--space-5); }
+.kindpick .check { gap: var(--space-2); }
+.kindpick input { border-radius: var(--radius-circle); }
+.kindpick input:checked::after { clip-path: none; border-radius: var(--radius-circle); inset: 25%; }
+
+/* One option. A real radio drives it — visually hidden, not removed, so the group
+   is a radiogroup to a screen reader and arrow keys work — with the tick drawn by
+   the sibling span. A div with aria-selected would have neither. */
+.opt {
+  display: flex; align-items: center; gap: var(--space-3);
+  min-block-size: var(--menu-item-height); padding-inline: var(--menu-item-padding-x);
+  border-radius: var(--menu-item-radius);
+  font-size: var(--menu-item-typography-size); color: var(--menu-item-fg);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) { .opt:hover { background: var(--menu-item-bg-hover); } }
+/* The ring belongs on the label, since the input it would sit on is 1px and clipped. */
+.opt:focus-within { outline: var(--border-width-medium) solid var(--color-border-focus); outline-offset: 2px; }
+/* Reserved whether or not it is filled, so the labels form one column instead of
+   shifting sideways as the selection moves. */
+.opt__mark {
+  flex: 0 0 auto; display: grid; place-items: center;
+  inline-size: 20px; block-size: 20px; border-radius: var(--radius-circle);
+  background: transparent; color: transparent;
+}
+.opt input:checked ~ .opt__mark {
+  background: var(--color-surface-neutral-solid); color: var(--color-text-inverse);
+}
+.opt__label { flex: 1 1 auto; }
+.menu__rule {
+  block-size: var(--border-width-hairline); background: var(--color-border-subtle);
+  margin-block: var(--space-2); margin-inline: var(--menu-item-padding-x);
+}
+
+/* ── Proposal line items ───────────────────────────────────────────────────── */
+.psection { border: var(--border-width-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-lg); background: var(--color-bg-raised); overflow: hidden; }
+.psection__head {
+  display: flex; align-items: center; gap: var(--space-3);
+  min-height: var(--size-control-lg); padding: var(--space-2) var(--space-4);
+  background: var(--color-bg-subtle);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-default);
+}
+.psection__name { flex: 1 1 auto; margin: 0; font-size: var(--text-heading-5-size);
+  font-weight: var(--text-heading-5-weight); }
+.psection__total { font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+.li { background: var(--line-item-bg); }
+@media (hover: hover) and (pointer: fine) { .li:hover { background: var(--line-item-bg-hover); } }
+.li td { padding: var(--space-2) var(--space-3);
+  border-block-end: var(--border-width-hairline) solid var(--line-item-gridline); }
+.li--optional { border-inline-start: var(--border-width-thick) dashed var(--color-border-strong); }
+.grip { color: var(--line-item-handle-fg); cursor: grab; }
+.editcell {
+  inline-size: 100%; height: var(--size-control-sm);
+  padding-inline: var(--space-2); text-align: end;
+  background: transparent; color: inherit; font: inherit;
+  font-variant-numeric: tabular-nums;
+  border: var(--border-width-hairline) solid transparent; border-radius: var(--radius-sm);
+}
+/* An editable cell must LOOK editable on hover — invisible editability is undiscoverable. */
+.editcell:hover { border-color: var(--input-border); background: var(--input-bg); }
+.editcell:focus-visible { border-color: var(--input-border-focus); background: var(--input-bg); }
+.overridden { color: var(--color-text-warning); font-weight: var(--font-weight-semibold); }
+
+/* ── Picking mode ──────────────────────────────────────────────────────────────
+   Shown on the catalog and the product page while a draft area has claimed the
+   next add. Three jobs, and the third is the one that was missing: say WHERE the
+   next product will land, keep a running count so the trip is visible, and give a
+   way back. Without it the toast is the only evidence any of this is happening,
+   and a toast is gone in four seconds. */
+.pickbar {
+  display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4); margin-block-end: var(--space-4);
+  background: var(--color-surface-brand-subtle);
+  border: var(--border-width-hairline) solid var(--color-surface-brand-muted);
+  border-radius: var(--radius-lg);
+}
+.pickbar__icon { flex: 0 0 auto; display: flex; color: var(--color-text-brand); }
+.pickbar__text { flex: 1 1 auto; min-inline-size: 0; display: flex; flex-direction: column; }
+.pickbar__meta { font-size: var(--text-body-sm-size); color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums; }
+
+/* ── Areas & Items ─────────────────────────────────────────────────────────────
+   The draft's line items. Fields are the portal's — sell price with its profit
+   reading, quantity, line total, area total — carried on the .psection component
+   the saved builder already uses, so a proposal does not change shape the moment
+   it is saved. Unit price and Discount are deliberately NOT here: the portal
+   prices an area line by typing the sell price, and a discount column the portal
+   has no field for would be a number nobody could fill in. */
+.arealist { display: flex; flex-direction: column; gap: var(--space-4); }
+
+/* Returning from the catalog scrolls the area back into view. The page header is
+   sticky at the top of the scrollport, so scrollIntoView would tuck the area's own
+   heading underneath it — this reserves the same clearance the sticky summary
+   uses, and lands the heading just below the header rather than behind it. */
+[data-area] { scroll-margin-block-start: calc(var(--pagehead-h, 88px) + var(--space-4)); }
+
+/* The heading IS the control: an area is created unnamed and the first thing
+   anyone does is say what it is, so a dialog to set one field would be a dialog
+   nobody wants. Styled to read as a heading and reveal itself as a menu on hover
+   — the disclosure arrow is always there, which is what stops it reading as
+   plain text that happens to be clickable.
+
+   inline-size: auto with a max keeps the hit area the width of the NAME rather
+   than the width of the header row; a full-bleed select would put a menu under
+   every stray click along the title bar. */
+.areaname {
+  inline-size: auto; max-inline-size: 100%; min-inline-size: 0;
+  /* --space-8, not --space-7: the scale runs 6 → 8 with no 7 in it. An undefined
+     custom property inside a shorthand invalidates the WHOLE declaration at
+     computed-value time, so naming a token that does not exist left this with no
+     padding at all and the arrow sitting on top of the text. Matches .select. */
+  padding: var(--space-1) var(--space-8) var(--space-1) var(--space-2);
+  background: transparent; color: inherit; font: inherit;
+  font-size: var(--text-heading-5-size); font-weight: var(--text-heading-5-weight);
+  border: var(--border-width-hairline) solid transparent; border-radius: var(--radius-sm);
+  appearance: none; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right var(--space-3) center, calc(100% - var(--space-3) + 5px) center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+.areaname:hover { border-color: var(--input-border); background-color: var(--input-bg); }
+.areaname:focus-visible { border-color: var(--input-border-focus); background-color: var(--input-bg); }
+/* Unchosen is a state worth seeing: it is the one thing still owed on the area.
+   Carried by COLOUR alone. Italic was doing the same job twice, and Source Sans 3
+   is loaded upright only — the browser was synthesising a slanted face by shearing
+   the regular one, which is why it looked off rather than italic. */
+.areaname--empty { color: var(--color-text-placeholder); }
+
+/* Reads as a link, behaves as a button — these run an action, they do not navigate.
+   Same reasoning as .auth__link, kept general because three places now need it. */
+.linkbtn {
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font: inherit; font-size: var(--text-body-sm-size);
+  color: var(--color-text-link); text-decoration: underline; text-underline-offset: 2px;
+}
+.linkbtn:disabled { color: var(--color-text-disabled); cursor: default; text-decoration: none; }
+
+.arealinks {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-subtle);
+}
+.arealinks__sep { color: var(--color-border-default); }
+.areanote { padding: var(--space-3) var(--space-4);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-subtle); }
+
+.areacount {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-overline-size); font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-tracking); text-transform: uppercase;
+  color: var(--color-text-secondary);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-subtle);
+}
+
+/* Profit sits UNDER the price, inside the same cell, because it is a reading OF
+   that number rather than a fact of its own — which is also why it has no column
+   header. Loss is not styled as an error: quoting below cost is a decision an
+   estimator is allowed to make, and the colour states it without forbidding it. */
+.sellread { display: block; font-size: var(--text-caption-size); text-align: end; }
+.sellread--profit { color: var(--color-text-success); }
+.sellread--loss   { color: var(--color-text-error); }
+.sellstack { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+
+.areafoot {
+  display: flex; align-items: baseline; justify-content: flex-end; gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-block-start: var(--border-width-hairline) solid var(--color-border-default);
+}
+.areafoot__label { font-weight: var(--font-weight-semibold); }
+.areafoot__value { font-weight: var(--font-weight-semibold);
+  font-size: var(--text-heading-5-size); font-variant-numeric: tabular-nums; }
+
+/* ── Attachments: one line carried under another ───────────────────────────────
+   A line can hold other lines — the labour that installs it, the accessory that
+   ships with it. Dragging one row onto another is what creates that, because it
+   IS a relationship between two things already on screen rather than a field on
+   a form somewhere else. One level deep only: an attachment of an attachment is
+   not a thing anyone quotes. */
+.li[draggable="true"] { cursor: grab; }
+.li--dragging { opacity: .4; }
+
+/* The drop target. A filled row with a leading bar, NOT a line between rows — a
+   line means "insert between these two", and this is not an insert. It is "goes
+   inside this one", so the whole target has to light up. */
+.li--dropinto > * { background: var(--color-surface-brand-subtle); }
+.li--dropinto > :first-child { box-shadow: inset 3px 0 0 var(--color-surface-brand-solid); }
+
+.li--child > td, .li--child > th { background: var(--color-bg-subtle); }
+.li--child > :first-child { padding-inline-start: var(--space-8); }
+
+.attachrow > td { padding: 0; background: var(--color-bg-subtle); }
+.attachbar {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
+  border-block-end: var(--border-width-hairline) solid var(--line-item-gridline);
+  font-size: var(--text-body-sm-size);
+}
+.attachbar__toggle {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font: inherit; font-weight: var(--font-weight-semibold); color: inherit;
+}
+.attachbar__toggle > .i { transition: rotate var(--duration-fast) var(--easing-ease-out); }
+.attachbar__toggle[aria-expanded="false"] > .i { rotate: -90deg; }
+@media (prefers-reduced-motion: reduce) { .attachbar__toggle > .i { transition: none; } }
+
+/* Guiding text. FIXED rather than in the table: the row it describes is being
+   dragged out from under it, and a hint that moves with the thing it explains is
+   a hint nobody can read. pointer-events:none so it can never eat the drop. */
+.draghint {
+  position: fixed; inset-block-end: var(--space-6); inset-inline-start: 50%;
+  translate: -50% 0; z-index: var(--z-toast);
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-bg-inverse); color: var(--color-text-inverse);
+  border-radius: var(--radius-pill); box-shadow: var(--shadow-elevation-3);
+  font-size: var(--text-body-sm-size); pointer-events: none;
+}
+.draghint[hidden] { display: none; }
+.draghint strong { font-weight: var(--font-weight-semibold); }
+
+/* ── Pricing summary ───────────────────────────────────────────────────────── */
+/* Form on the left, pricing on the right and sticky, so the total stays in view
+   while the areas below it are being filled — the number every edit is aimed at
+   should not be something you have to scroll to check.
+
+   A CLASS, not an inline style: the inline grid used elsewhere in this file cannot
+   be overridden by a media query, so it keeps two columns on a phone and squeezes
+   a currency figure into a strip too narrow to read. */
+/* The sidebar came down from 256px to 184px, and this is where those 72px go. The
+   rail takes a fixed share of them so an area named "Network & Infrastructure" stops
+   wrapping onto three lines; the form and the summary split the rest through their
+   fr units, which is automatic. */
+/* The summary is a FIXED 320px, not a fraction. It holds a column of labels and a
+   column of currency figures, and neither gets better with more room — at 4fr it was
+   530px of mostly gap on a 2560 monitor, while on a 1366 laptop the same rule handed
+   it 287px and took that width off the form, which is the half that actually needed
+   it. Fixed here means every pixel a wider screen adds goes to the form. */
+.sumgrid {
+  display: grid; gap: var(--space-6); align-items: start;
+  grid-template-columns: var(--size-secnav, 210px) minmax(0, 1fr) 320px;
+}
+/* The rail is the first thing to go. It is a shortcut to sections that are all
+   still there, in the same order, immediately below — so losing it costs a scroll,
+   while losing the summary would cost the total and losing a form column would cost
+   the work itself.
+
+   1600, not 1207. The three columns cost a fixed 210px + 24px gap, and below roughly
+   1600 the form column could no longer seat the line-item table: its Sell price / Qty
+   / Total columns are a fixed 372px, so on a 1366 laptop the Product name was left
+   with about 120px and wrapped to a word a line. Dropping the rail here hands those
+   234px back, and the form column comes out the same width at 1599 as it does at
+   1600 — the layout changes shape without changing size. */
+@media (max-width: 1599px) {
+  .sumgrid { grid-template-columns: minmax(0, 1fr) 320px; }
+  .secnav { display: none; }
+}
+/* Below this the form column would fall under ~600px even with the rail gone, which
+   is where the line-item table starts crushing again. The summary goes under the
+   form rather than beside it. */
+@media (max-width: 1279px) {
+  .sumgrid { grid-template-columns: minmax(0, 1fr); }
+  /* Nothing to stick beside once it is stacked; sticky here would pin the summary
+     over the form it is meant to describe. */
+  .sumgrid > .sum { position: static; }
+}
+
+/* ── Section rail ──────────────────────────────────────────────────────────────
+   Sticky under the page header, same offset as the pricing summary opposite it —
+   the two frame the form and must not sit at different heights. */
+.secnav {
+  position: sticky;
+  inset-block-start: calc(var(--pagehead-h, 88px) + var(--space-4));
+  max-block-size: calc(100vh - var(--pagehead-h, 88px) - var(--space-12));
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.secnav__list, .secnav__sub { list-style: none; margin: 0; padding: 0; }
+.secnav__sub { margin-block: var(--space-1); }
+
+.secnav__item {
+  display: flex; align-items: center; gap: var(--space-2);
+  inline-size: 100%; text-align: start; cursor: pointer;
+  background: none; font-family: inherit;
+  padding: var(--space-2) var(--space-3);
+  /* `border: 0` FIRST, and it is not redundant. These are <button>s, and a button
+     carries a border on all four sides by UA default — setting only the inline-start
+     one left the other three drawing a box round every entry in the rail. */
+  border: 0;
+  /* The active marker is a bar in this gutter. Reserved on EVERY item, not added to
+     the active one — added, it would shift the whole rail sideways by 2px each time
+     the reader scrolls past a heading. */
+  border-inline-start: 2px solid transparent;
+  font-size: var(--text-body-md-size); color: var(--color-text-secondary);
+  text-decoration: none;
+}
+/* Colour only. A filled hover row would put a second, softer box back where the
+   button borders were — the rail is a list of words, and it should read as one. */
+@media (hover: hover) and (pointer: fine) {
+  .secnav__item:hover { color: var(--color-text-primary); }
+}
+.secnav__item[aria-current="true"] {
+  border-inline-start-color: var(--color-text-primary);
+  color: var(--color-text-primary); font-weight: var(--font-weight-semibold);
+}
+.secnav__label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* The profit figure. Tabular so the rail does not twitch as the number changes
+   width while a price is being typed. */
+.secnav__meta { flex: 0 0 auto; font-size: var(--text-body-sm-size);
+  color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
+
+.secnav__item--sub { padding-inline-start: var(--space-5); font-size: var(--text-body-sm-size); }
+/* Marks an area as a row of the section above rather than a section of its own. */
+.secnav__dot { flex: 0 0 auto; inline-size: 5px; block-size: 5px;
+  border-radius: var(--radius-circle); background: var(--color-border-control); }
+.secnav__item--sub[aria-current="true"] .secnav__dot { background: var(--color-surface-brand-solid); }
+/* The dt holds a label plus its Add Discount / Edit control. */
+.sum__dl dt { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
+
+/* Sticks BELOW the page header, not below the top of the scrollport. .pagehead is
+   itself sticky at inset-block-start:0 inside .content, so an offset of just the
+   gap slid the summary underneath it — the header is opaque and won the z-order.
+   The offset therefore has to be the header's height PLUS the gap.
+
+   --pagehead-h is measured, not a token, because the header has no fixed height:
+   it grows with a breadcrumb, a status line, or a title that wraps at narrow
+   widths. measurePagehead() writes it on #main after every render and on resize.
+   The fallback covers the first paint, before any measurement has happened. */
+.sum {
+  position: sticky;
+  inset-block-start: calc(var(--pagehead-h, 88px) + var(--space-4));
+}
+.sum__dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: var(--space-2) var(--space-4);
+  font-size: var(--text-body-md-size); }
+.sum__dl dt { color: var(--color-text-secondary); }
+.sum__dl dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.sum__rule { grid-column: 1 / -1; height: 1px; background: var(--color-border-default); margin-block: var(--space-1); }
+.sum__strong dt, .sum__strong dd { font-weight: var(--font-weight-semibold); }
+.sum__neg dd { color: var(--color-text-error); }
+.sum__total { display: flex; align-items: baseline; justify-content: space-between;
+  gap: var(--space-4); margin-block-start: var(--space-3); }
+.sum__total-label { font-size: var(--text-overline-size); font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-tracking); text-transform: uppercase; color: var(--color-text-secondary); }
+.sum__total-value { font-size: var(--text-display-sm-size); line-height: var(--text-display-sm-line-height);
+  font-weight: var(--font-weight-semibold); letter-spacing: var(--text-display-sm-tracking); }
+.flash { animation: flash var(--duration-fast) var(--easing-ease-out) 2; }
+@keyframes flash { 50% { background: var(--color-surface-brand-subtle); } }
+@media (prefers-reduced-motion: reduce) { .flash { animation: none; } }
+
+/* Meter: fill carries severity, track is a lighter step of the same ramp. */
+.meter { block-size: var(--progress-height-md); border-radius: var(--progress-radius);
+  background: var(--color-surface-brand-muted); overflow: hidden; }
+.meter__fill { block-size: 100%; border-radius: var(--progress-radius);
+  background: var(--progress-fill-bg); }
+.meter__fill--good { background: var(--color-chart-status-good); }
+.meter__fill--warn { background: var(--color-chart-status-warning); }
+
+/* ── Profit Analysis ─────────────────────────────────────────────────────────── */
+
+/* A section header that also carries controls. The disclosure is still a button
+   and the heading still wraps it, exactly as everywhere else on this page — but a
+   button cannot contain another button, so anything that is not the disclosure has
+   to be a SIBLING of it rather than sit inside the header button.
+
+   The rule therefore moves off the button and onto this row: the button no longer
+   spans the card, and a border on it would stop short of the controls. */
+.sectionhead--bar {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding-inline-end: var(--card-padding-default);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-subtle);
+  border-start-start-radius: var(--card-radius); border-start-end-radius: var(--card-radius);
+}
+/* Collapsed, the rule would be a line under nothing — same reasoning as the plain
+   header, expressed on the row because that is what draws it here. */
+.sectionhead--bar[data-open="false"] { border-block-end-color: transparent; }
+.sectionhead--bar > h2 { margin: 0; min-inline-size: 0; }
+.sectionhead--bar .sectionhead__btn { inline-size: auto; border-block-end: 0;
+  padding-inline-end: var(--space-2); }
+/* Pushes the actions to the far edge without giving the gap between them to the
+   title, which would leave the info icon stranded away from what it explains. */
+.sectionhead__spacer { flex: 1 1 auto; }
+.sectionhead__actions { display: flex; align-items: center; gap: var(--space-3); flex: 0 0 auto; }
+
+/* FOUR columns, the first an empty 1fr. The figures are a block pushed to the
+   right, and the spacer is what pushes them — not `justify-content:end`, which
+   would shrink the grid to its contents and take the dividing rule down with it.
+   The rule has to reach both edges of the card, so it needs a grid that already
+   spans the full width. */
+.profit {
+  display: grid; align-items: baseline;
+  grid-template-columns: minmax(0, 1fr) auto minmax(64px, auto) minmax(104px, auto);
+  column-gap: var(--space-8); row-gap: var(--space-3);
+  font-size: var(--text-body-md-size);
+}
+/* Column 2 explicitly: the rule is a full-span row between the buckets and the
+   total, and auto-placement would otherwise restart the next label in column 1. */
+.profit__label { grid-column: 2; }
+.profit__pct, .profit__val { text-align: end; font-variant-numeric: tabular-nums; }
+/* Out to the card's edges, past the body padding — a rule that stopped where the
+   figures stop would read as a rule under the last bucket rather than a line
+   between the parts and the whole. */
+.profit__rule { grid-column: 1 / -1; height: 1px; background: var(--color-border-default);
+  margin-block: var(--space-2); margin-inline: calc(var(--card-padding-default) * -1); }
+/* A loss is not coloured as an error here for the same reason it is not on a line:
+   quoting below cost is a decision an estimator is allowed to make. The minus sign
+   and the dollar figure say it plainly enough. */
+.profit__total .profit__label, .profit__total .profit__pct, .profit__total .profit__val {
+  font-size: var(--text-heading-4-size); font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+/* ── Project terms ────────────────────────────────────────────────────────────
+   Short standing clauses, one per line, printed as typed. pre-wrap because the
+   spacing inside a clause is part of it — collapsing it would silently reflow
+   text that goes to the customer verbatim. */
+.terms { font-size: var(--text-body-md-size); line-height: var(--text-body-md-line-height);
+  color: var(--color-text-primary); }
+.terms p { margin: 0; white-space: pre-wrap; }
+
+/* ── Alert ─────────────────────────────────────────────────────────────────── */
+.alert {
+  display: flex; gap: var(--space-3); align-items: flex-start;
+  padding: var(--space-4); border-radius: var(--radius-lg);
+  border-inline-start: var(--border-width-thick) solid currentColor;
+  font-size: var(--text-body-md-size);
+}
+.alert__body { flex: 1 1 auto; min-width: 0; color: var(--color-text-primary); }
+.alert__title { display: block; font-weight: var(--font-weight-semibold); margin-block-end: 2px; }
+.alert--warning { background: var(--color-surface-warning-subtle); color: var(--color-text-warning); }
+.alert--error   { background: var(--color-surface-error-subtle);   color: var(--color-text-error); }
+.alert--info    { background: var(--color-surface-info-subtle);    color: var(--color-text-info); }
+.alert--success { background: var(--color-surface-success-subtle); color: var(--color-text-success); }
+.alert--ai      { background: var(--color-surface-accent-subtle);  color: var(--color-text-accent); }
+
+/* ── Empty state ───────────────────────────────────────────────────────────── */
+.empty { display: flex; flex-direction: column; align-items: center; text-align: center;
+  gap: var(--space-2); padding: var(--space-12) var(--space-6); min-height: 320px;
+  justify-content: center; }
+.empty__art { color: var(--color-border-strong); margin-block-end: var(--space-4); }
+.empty__title { margin: 0; font-size: var(--text-heading-3-size); font-weight: var(--text-heading-3-weight); }
+.empty__body { margin: 0; max-width: 44ch; color: var(--color-text-secondary);
+  font-size: var(--text-body-md-size); }
+.empty__actions { display: flex; gap: var(--space-2); margin-block-start: var(--space-3); }
+/* The same empty state nested INSIDE a section rather than filling a view. A 320px
+   floor and 48px of padding are right for an empty Catalog and absurd inside one
+   area card of several — this keeps the component and takes back the air.
+
+   The text-to-button distance is TWO values stacked: this flex container's gap
+   (8px) plus .empty__actions' own top margin (12px), which came to 20px. Zeroing
+   the margin leaves the gap alone at 8px — 0.5rem — so the sentence and the button
+   that carries it out read as one block. Scoped to --inset: the full-view empty
+   states want the wider separation they already have. */
+.empty--inset { min-height: 0; padding: var(--space-6) var(--space-4);
+  gap: var(--space-2); }
+.empty--inset .empty__actions { margin-block-start: 0; }
+
+/* ── Skeleton ──────────────────────────────────────────────────────────────── */
+.skel { border-radius: var(--skeleton-radius); background: var(--skeleton-bg);
+  background-image: linear-gradient(90deg, transparent, var(--skeleton-bg-shimmer), transparent);
+  background-size: 200% 100%; background-repeat: no-repeat;
+  animation: shimmer var(--skeleton-duration) var(--skeleton-easing) infinite; block-size: 12px; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; background-image: none; } }
+
+/* ── Overlays: toast, modal, drawer, palette, tooltip ─────────────────────── */
+.toastregion {
+  position: fixed; inset-block-end: var(--space-4); inset-inline-end: var(--space-4);
+  z-index: var(--z-toast);
+  display: flex; flex-direction: column-reverse; gap: var(--space-2);
+  max-inline-size: var(--toast-width); pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  display: flex; align-items: flex-start; gap: var(--toast-gap);
+  padding: var(--toast-padding);
+  background: var(--toast-bg); color: var(--color-text-primary);
+  border: var(--border-width-hairline) solid var(--toast-border);
+  border-radius: var(--toast-radius); box-shadow: var(--toast-shadow);
+  font-size: var(--text-body-md-size);
+  animation: toastin var(--duration-normal) var(--easing-ease-out);
+}
+@keyframes toastin { from { opacity: 0; translate: 0 8px; } }
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+}
+.toast__body { flex: 1 1 auto; min-width: 0; }
+
+.scrim {
+  position: fixed; inset: 0; z-index: var(--z-modal-scrim);
+  background: var(--modal-scrim);
+  display: grid; place-items: center; padding: var(--space-6);
+  animation: fade var(--duration-normal) var(--easing-ease-out);
+}
+@keyframes fade { from { opacity: 0; } }
+.scrim[hidden] { display: none; }
+.modal {
+  inline-size: 100%; max-inline-size: var(--size-modal-md);
+  background: var(--modal-bg); border-radius: var(--modal-radius);
+  box-shadow: var(--modal-shadow);
+  border: var(--border-width-hairline) solid var(--color-border-default);
+  max-block-size: 80dvh; display: flex; flex-direction: column;
+  animation: modalin var(--modal-transition);
+}
+@keyframes modalin { from { opacity: 0; scale: 0.97; } }
+@media (prefers-reduced-motion: reduce) { .scrim, .modal { animation: none; } }
+.modal__head { display: flex; align-items: flex-start; gap: var(--space-3);
+  padding: var(--modal-padding) var(--modal-padding) var(--space-2); }
+.modal__title { margin: 0; flex: 1 1 auto; font-size: var(--text-heading-3-size);
+  font-weight: var(--text-heading-3-weight); text-wrap: balance; }
+.modal__body { padding: var(--space-2) var(--modal-padding); overflow-y: auto; flex: 1 1 auto;
+  font-size: var(--text-body-md-size); color: var(--color-text-secondary); }
+.modal__foot { display: flex; justify-content: flex-end; gap: var(--modal-footer-gap);
+  padding: var(--space-4) var(--modal-padding) var(--modal-padding); }
+
+.palette {
+  inline-size: 100%; max-inline-size: 640px; align-self: start; margin-block-start: 10dvh;
+  background: var(--color-bg-overlay-high); border-radius: var(--radius-xl);
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  box-shadow: var(--shadow-elevation-6); overflow: hidden;
+  display: flex; flex-direction: column; max-block-size: 70dvh;
+}
+.palette__input {
+  height: 48px; padding-inline: var(--space-4);
+  background: none; border: 0; border-block-end: var(--border-width-hairline) solid var(--color-border-default);
+  color: var(--color-text-primary); font-family: inherit; font-size: var(--text-body-lg-size);
+}
+.palette__input::placeholder { color: var(--color-text-placeholder); }
+.palette__list { list-style: none; margin: 0; padding: var(--menu-padding); overflow-y: auto; flex: 1 1 auto; }
+.palette__group { padding: var(--space-2) var(--space-3) var(--space-1);
+  font-size: var(--text-overline-size); font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-tracking); text-transform: uppercase; color: var(--color-text-tertiary); }
+.palette__opt {
+  display: flex; align-items: center; gap: var(--menu-item-gap);
+  min-height: var(--menu-item-height); padding-inline: var(--menu-item-padding-x);
+  border-radius: var(--menu-item-radius); cursor: pointer;
+  font-size: var(--menu-item-typography-size); color: var(--menu-item-fg);
+}
+.palette__opt[data-active="true"] { background: var(--menu-item-bg-selected); }
+.palette__opt mark { background: none; color: inherit; font-weight: var(--font-weight-semibold); }
+.palette__foot { padding: var(--space-2) var(--space-4);
+  border-block-start: var(--border-width-hairline) solid var(--color-border-default);
+  font-size: var(--text-caption-size); color: var(--color-text-tertiary);
+  display: flex; gap: var(--space-4); }
+
+.drawer-scrim { position: fixed; inset: 0; z-index: var(--z-drawer-scrim);
+  background: var(--drawer-scrim); animation: fade var(--duration-normal) var(--easing-ease-out); }
+.drawer-scrim[hidden] { display: none; }
+.drawer {
+  position: fixed; inset-block: 0; inset-inline-end: 0; z-index: var(--z-drawer);
+  inline-size: min(var(--size-drawer-md), 92vw);
+  background: var(--drawer-bg); box-shadow: var(--drawer-shadow);
+  border-inline-start: var(--border-width-hairline) solid var(--drawer-border);
+  display: flex; flex-direction: column;
+  animation: slidein var(--drawer-transition);
+}
+@keyframes slidein { from { translate: 100% 0; } }
+@media (prefers-reduced-motion: reduce) { .drawer, .drawer-scrim { animation: none; } }
+.drawer__head { display: flex; align-items: center; gap: var(--space-3);
+  min-height: var(--drawer-header-height); padding-inline: var(--drawer-padding);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-default); }
+.drawer__title { margin: 0; flex: 1 1 auto; font-size: var(--text-heading-4-size);
+  font-weight: var(--text-heading-4-weight); }
+.drawer__body { padding: var(--drawer-padding); overflow-y: auto; flex: 1 1 auto; }
+
+/* Tooltip: dismissible, hoverable, persistent (WCAG 1.4.13) */
+.tip { position: relative; display: inline-flex; }
+.tip__bub {
+  position: absolute; inset-block-end: calc(100% + var(--tooltip-offset));
+  inset-inline-start: 50%; translate: -50% 0;
+  padding: var(--tooltip-padding-y) var(--tooltip-padding-x);
+  background: var(--tooltip-bg); color: var(--tooltip-fg);
+  border-radius: var(--tooltip-radius); font-size: var(--tooltip-typography-size);
+  max-inline-size: var(--tooltip-max-width); inline-size: max-content;
+  z-index: var(--z-tooltip); pointer-events: auto;
+}
+.tip__bub[hidden] { display: none; }
+
+/* ── Permission matrix ─────────────────────────────────────────────────────── */
+.matrix { inline-size: 100%; border-collapse: separate; border-spacing: 0;
+  font-size: var(--text-body-sm-size); }
+.matrix th, .matrix td { padding: var(--space-2) var(--space-3);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-subtle); }
+.matrix thead th { position: sticky; inset-block-start: 0; z-index: 2;
+  background: var(--table-header-bg); color: var(--table-header-fg);
+  text-align: center; white-space: nowrap; font-weight: var(--font-weight-semibold); }
+.matrix tbody th {
+  position: sticky; inset-inline-start: 0; z-index: 1;
+  background: var(--color-bg-canvas); text-align: start; font-weight: var(--font-weight-regular);
+  color: var(--color-text-primary); min-inline-size: 260px;
+}
+.matrix td { text-align: center; }
+.matrix tr[data-group="true"] th { font-weight: var(--font-weight-semibold);
+  background: var(--color-bg-subtle); }
+.matrix tr[data-group="true"] td { background: var(--color-bg-subtle); }
+.matrix tbody th .indent { padding-inline-start: var(--space-6); display: inline-block; }
+.matrix td[aria-disabled="true"] { color: var(--color-text-disabled); }
+
+/* ── Catalog rail ──────────────────────────────────────────────────────────── */
+/* ── Catalog: header, filters, brand chips, category sections ──────────────── */
+.cathead {
+  position: sticky; inset-block-start: 0; z-index: var(--z-appbar);
+  display: flex; align-items: center; gap: var(--space-6); flex-wrap: wrap;
+  padding: var(--space-4) var(--space-8);
+  background: var(--color-bg-canvas);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-default);
+}
+.cathead__main { flex: 1 1 auto; min-width: 0; }
+.cathead__title {
+  margin: 0; min-width: 0;
+  font-size: var(--text-heading-1-size); line-height: var(--text-heading-1-line-height);
+  /* Semibold, unlike .pagehead__title: this is a destination label rather than the
+     name of a record, and the reference gives it the weight of a section masthead. */
+  font-weight: var(--font-weight-semibold); letter-spacing: var(--text-heading-1-tracking);
+}
+.searchbox { position: relative; flex: 0 1 400px; min-inline-size: 200px; }
+.searchbox > .i {
+  position: absolute; inset-inline-start: var(--space-4); inset-block-start: 50%;
+  translate: 0 -50%; color: var(--color-text-tertiary); pointer-events: none;
+}
+.searchbox .input {
+  inline-size: 100%;
+  padding-inline-start: var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-subtle);
+}
+/* The UA clear button sits on the pill's rounded edge and looks detached. */
+.searchbox .input::-webkit-search-cancel-button { margin-inline-end: var(--space-2); }
+
+.filtbar {
+  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+  margin-block-end: var(--space-4);
+}
+/* Pushed to the far end of the row. On a narrow viewport .filtbar wraps and this
+   drops to its own line rather than crushing the menus. */
+/* A category tile: same footprint as a product tile so the grid does not jump as you
+   drill from categories into products. */
+.tile--cat .tile__media { background: var(--color-bg-subtle); }
+
+.filtbar__count {
+  margin: 0; margin-inline-start: auto;
+  display: flex; align-items: center; gap: var(--space-2); white-space: nowrap;
+  font-size: var(--text-body-sm-size); color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.filtbar__src {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  color: var(--color-text-tertiary); font-size: var(--text-caption-size);
+}
+.filtbar__src--offline { color: var(--color-text-warning); }
+
+.filt { position: relative; }
+.filt__btn {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  height: var(--size-control-md); padding-inline: var(--space-4);
+  background: var(--chip-bg); color: var(--chip-fg);
+  border: var(--border-width-hairline) solid var(--chip-border);
+  border-radius: var(--radius-pill);
+  font-family: inherit; font-size: var(--text-body-md-size); cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) { .filt__btn:hover { background: var(--chip-bg-hover); } }
+/* Applied and open are different states and must not look the same: a menu can be
+   open with nothing ticked, and a filter stays applied after the menu closes. */
+.filt__btn[data-on="true"] {
+  background: var(--chip-bg-selected); color: var(--chip-fg-selected);
+  border-color: var(--color-state-selected-border);
+  font-weight: var(--font-weight-semibold);
+}
+.filt__btn[aria-expanded="true"] { border-color: var(--color-border-strong); }
+.filt__count { font-variant-numeric: tabular-nums; }
+
+.menu {
+  position: absolute; inset-block-start: calc(100% + var(--space-2)); inset-inline-start: 0;
+  z-index: var(--z-dropdown);
+  display: flex; flex-direction: column;
+  min-inline-size: var(--menu-min-width); max-block-size: var(--menu-max-height);
+  overflow-y: auto;
+  padding: var(--menu-padding);
+  background: var(--menu-bg);
+  border: var(--border-width-hairline) solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  box-shadow: var(--menu-shadow);
+}
+.menu[hidden] { display: none; }
+.menu__item {
+  display: flex; align-items: center; gap: var(--menu-item-gap);
+  min-height: var(--menu-item-height); padding-inline: var(--menu-item-padding-x);
+  border-radius: var(--menu-item-radius);
+  font-size: var(--menu-item-typography-size); color: var(--menu-item-fg);
+  white-space: nowrap;
+}
+@media (hover: hover) and (pointer: fine) { .menu__item:hover { background: var(--menu-item-bg-hover); } }
+.menu__label { flex: 1 1 auto; }
+/* getmanufacturersjson's ProductCount, right-aligned so the numbers form a column. */
+.menu__count { font-size: var(--text-caption-size); font-variant-numeric: tabular-nums; }
+
+/* Sticky, so Done stays reachable when a status list outgrows the menu's height. */
+.menu__foot {
+  position: sticky; inset-block-end: calc(var(--menu-padding) * -1);
+  display: flex; justify-content: flex-end; gap: var(--space-2);
+  margin-block-start: var(--space-2);
+  padding: var(--space-3) var(--menu-item-padding-x) var(--space-1);
+  border-block-start: var(--border-width-hairline) solid var(--color-border-subtle);
+  background: var(--menu-bg);
+}
+/* The dot is decoration beside the checkbox, so it must not take the label's space. */
+.menu__item .dot { flex: 0 0 auto; }
+
+/* A <button> in a menu. Most .menu__item uses are <label>s wrapping a checkbox; an
+   action item is a button, and a button brings a border and a background of its own
+   that would draw a box inside the menu. */
+button.menu__item {
+  border: 0; background: none; inline-size: 100%; text-align: start;
+  font-family: inherit; cursor: pointer;
+}
+/* Destructive, and coloured rather than only positioned last — a reader scanning
+   for the way out of a mistake should not have to count menu rows. */
+.menu__item--danger { color: var(--color-text-error); }
+@media (hover: hover) and (pointer: fine) {
+  .menu__item--danger:hover { background: var(--color-surface-error-subtle); }
+}
+/* Holds the icon column open on rows that have no icon, so the labels line up
+   whether or not the action has one. */
+.menu__gap { flex: 0 0 auto; inline-size: var(--size-icon-xs, 16px); }
+
+/* Anchored to the button's trailing edge. These menus hang off an icon button at
+   the right end of a row, and inset-inline-start:0 would push them off the card. */
+.areamenu { position: relative; display: inline-flex; flex: 0 0 auto; }
+.menu--end { inset-inline-start: auto; inset-inline-end: 0; }
+
+/* ── Area options ──────────────────────────────────────────────────────────────
+   Tabs for the alternatives inside one area. Each carries its own total, because
+   the whole reason two options exist is to be compared, and a comparison you have
+   to click twice to make is not one. */
+.optbar {
+  display: flex; align-items: center; gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-subtle);
+}
+.optbar[hidden] { display: none; }
+.optbar__tab {
+  display: inline-flex; align-items: baseline; gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 0; border-radius: var(--radius-pill);
+  background: none; font-family: inherit; font-size: var(--text-body-sm-size);
+  color: var(--color-text-secondary); cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .optbar__tab:hover { background: var(--color-bg-subtle); }
+}
+.optbar__tab[aria-selected="true"] {
+  background: var(--color-surface-brand-subtle); color: var(--color-text-brand);
+  font-weight: var(--font-weight-semibold);
+}
+.optbar__sum { font-variant-numeric: tabular-nums; font-size: var(--text-caption-size); }
+.optbar__x { margin-inline-start: auto; border: 0; background: none; cursor: pointer;
+  color: var(--color-text-tertiary); display: inline-grid; place-items: center; padding: var(--space-1); }
+
+/* ── Settings ──────────────────────────────────────────────────────────────────
+   Rail plus one section. The content column is capped rather than filling the page:
+   these are forms, and a text input three feet wide is harder to use than one that
+   fits the answer it wants. */
+.setgrid {
+  display: grid; gap: var(--space-6); align-items: start;
+  grid-template-columns: var(--size-secnav, 210px) minmax(0, 1fr);
+}
+@media (max-width: 899px) {
+  .setgrid { grid-template-columns: minmax(0, 1fr); }
+  /* Stacked, the rail becomes a row of section names above the content — still the
+     way between sections, which is the only thing it was ever for. */
+  .setgrid > .secnav { position: static; max-block-size: none; }
+  .setgrid > .secnav .secnav__list { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+  .setgrid > .secnav .secnav__item { border-inline-start: 0; border-block-end: 2px solid transparent; }
+  .setgrid > .secnav .secnav__item[aria-current="true"] {
+    border-inline-start-color: transparent; border-block-end-color: var(--color-text-primary); }
+}
+
+/* Room under the last section so it can actually reach the top of the scrollport.
+   Without it the tail of the rail is a promise the page cannot keep: Proposals is the
+   final section, there is nothing below it to scroll against, and clicking it moved
+   the page as far as it could go and left Proposals somewhere down the screen. The
+   rail said one thing and the page showed another — the same complaint as the off-by
+   one, arriving by a different route.
+
+   Whitespace below the last card, which is what the bottom of a page looks like
+   anyway. Mirrors the sticky rail's own measure of the scrollport, so the two cannot
+   drift apart. */
+.setgrid > .stack > .setsec:last-child {
+  min-block-size: calc(100dvh - var(--size-shell-topbar) - var(--pagehead-h, 88px) - var(--space-16));
+}
+
+.setsec__head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: var(--space-4); margin-block-end: var(--space-3);
+}
+.setsec__title { margin: 0; font-size: var(--text-heading-3-size);
+  font-weight: var(--font-weight-semibold); }
+
+/* ── My Profile ───────────────────────────────────────────────────────────── */
+
+/* Name and mail on the left, the one action bottom-right — which is where it is in
+   the portal, and where it stays out of the way of the identity it is not part of. */
+.prof { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-6); }
+.prof__name { margin: 0; font-size: var(--text-body-lg-size);
+  font-weight: var(--font-weight-semibold); }
+.prof__mail { margin: var(--space-4) 0 0; color: var(--color-text-tertiary); }
+.prof__pw { flex: 0 0 auto; }
+.prof__list { margin: var(--space-4) 0 0; display: grid; grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-5); font-size: var(--text-body-sm-size); }
+.prof__list dt { color: var(--color-text-secondary); }
+.prof__list dd { margin: 0; }
+
+/* Identity beside the form, so the reader can see whose password this is. Collapses
+   first — on a narrow screen the form is what matters and the name is above it
+   anyway. */
+.pwgrid { display: grid; gap: var(--space-8); grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+@media (max-width: 899px) { .pwgrid { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); } }
+
+/* The rules, ticked live. Not an error list: nothing has gone wrong yet while
+   somebody is still typing their first password, and colouring it red before they
+   finish would be the form telling them off for not having finished. */
+.pwrules { list-style: none; margin: var(--space-2) 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: 2px;
+  font-size: var(--text-caption-size); color: var(--color-text-tertiary); }
+.pwrules__row { display: flex; align-items: center; gap: var(--space-2); }
+.pwrules__row.is-ok { color: var(--color-text-success); }
+/* The tick's column is held open whether or not there is a tick in it, so the
+   labels do not shuffle sideways as each rule is met. */
+.pwrules__mark { inline-size: 14px; display: inline-grid; place-items: center; flex: 0 0 auto; }
+
+/* ── Users ─────────────────────────────────────────────────────────────────── */
+
+/* A grid, not a stack. A directory is scanned rather than read — you are looking
+   for one name among many — and a column of full-width rows puts eight people on a
+   screen that has room for twenty.
+
+   auto-fill with a floor rather than a fixed two columns: the same rule gives two
+   in the settings column, three on a wide monitor, one on a phone, without a
+   breakpoint for each. The floor is what stops an email wrapping mid-address. */
+.userlist {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+.usercard {
+  display: flex; align-items: flex-start; gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--card-bg);
+  border: var(--border-width-hairline) solid var(--card-border);
+  border-radius: var(--card-radius);
+}
+.usercard__main { flex: 1 1 auto; min-width: 0; }
+.usercard__name { margin: 0; font-weight: var(--font-weight-semibold);
+  display: flex; align-items: center; gap: var(--space-2); }
+.usercard__crown { color: var(--color-text-tertiary); display: inline-flex; flex: 0 0 auto; }
+.usercard__mail { margin: 2px 0 0; color: var(--color-text-tertiary);
+  font-size: var(--text-body-sm-size); overflow-wrap: anywhere; }
+.usercard__tags { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
+  margin: var(--space-3) 0 0; font-size: var(--text-body-sm-size); }
+/* The menu is a corner control, so it must not push the name's line height around
+   or shift the card's contents when it appears. */
+.usercard__menu { margin-block-start: calc(var(--space-1) * -1); }
+
+/* Account states, not permissions. Quieter than a badge — these say why somebody
+   cannot use the account, which is a temporary fact, and a solid pill would give it
+   the same weight as the group the person belongs to. */
+.usercard__state {
+  font-size: var(--text-caption-size); font-weight: var(--font-weight-semibold);
+  padding: 2px var(--space-2); border-radius: var(--radius-pill); white-space: nowrap;
+}
+.usercard__state--wait { background: var(--color-surface-warning-subtle); color: var(--color-text-warning); }
+.usercard__state--off { background: var(--color-surface-error-subtle); color: var(--color-text-error); }
+/* A group that has been edited away from what the product shipped with. Neutral,
+   not warning: nothing is wrong with a customized group, it is the point of the
+   section — this only says the group is no longer the one out of the box. */
+.usercard__state--edit { background: var(--color-surface-info-subtle); color: var(--color-text-info); }
+
+/* ── User groups ───────────────────────────────────────────────────────────────
+   The same card as a user's, carrying a sentence instead of an email — a group's
+   description is what tells somebody who has never set this up what "Technician"
+   is supposed to mean, so it sits where the identifying line sits on a person. */
+.usercard__desc { margin: 2px 0 0; color: var(--color-text-secondary);
+  font-size: var(--text-body-sm-size); }
+/* The permission count. Plain text rather than a second badge — two pills side by
+   side read as two labels of the same kind, and this one is a measurement of the
+   group rather than a fact about it. */
+.usercard__meta { color: var(--color-text-tertiary); }
+/* Aligned to the card's top edge, where the user cards' kebab is, so the right-hand
+   column of the two lists is one line and not a stagger. */
+.usercard__act { flex: 0 0 auto; }
+
+/* ── Settings blocks ───────────────────────────────────────────────────────────
+   One setting: what it is called, what it decides, and the control. The sentence is
+   not decoration — "Expiry" and "PDF Version" name a subject, not an effect, and
+   without the line under them the reader has to infer what each control governs
+   from its current value. */
+.setblock + .setblock { margin-block-start: var(--space-8); }
+.setblock__title { margin: 0 0 var(--space-1);
+  font-size: var(--text-body-lg-size); font-weight: var(--font-weight-semibold); }
+.setblock__hint { margin: 0 0 var(--space-3);
+  font-size: var(--text-body-md-size); color: var(--color-text-secondary); max-inline-size: 60ch; }
+.setblock__hint:last-child { margin-block-end: 0; }
+
+/* The logo, boxed. A logo on a bare white card has no edges of its own, so nothing
+   says where the image ends and the page begins — which matters here, because that
+   boundary is what will be printed. */
+.logobox {
+  display: inline-grid; place-items: center;
+  padding: var(--space-6) var(--space-8);
+  border: var(--border-width-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-md); background: var(--color-bg-raised);
+}
+.logobox img { display: block; block-size: 80px; inline-size: auto; }
+
+/* A check, its switch and the sentence it turns on. */
+.warnrow + .warnrow { margin-block-start: var(--space-5); }
+.warnrow__eyebrow {
+  display: block; margin-block-end: var(--space-2);
+  font-size: var(--text-overline-size); font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-tracking); text-transform: uppercase;
+  color: var(--color-text-tertiary);
+}
+.warnrow__main { display: flex; align-items: center; gap: var(--space-3);
+  color: var(--color-text-primary); }
+
+/* A number typed into the middle of a sentence. Underlined and bold because that is
+   what marks it as the editable part — a bordered input here would break the line
+   it sits in, and the sentence is what explains what the number means. */
+.inlineval {
+  display: inline-flex; align-items: baseline;
+  font-weight: var(--font-weight-semibold);
+  border-block-end: var(--border-width-medium) solid var(--color-border-control);
+}
+.inlineval input {
+  border: 0; background: none; padding: 0; text-align: end;
+  font: inherit; color: inherit; inline-size: 3ch;
+}
+.inlineval input[aria-invalid="true"] { color: var(--color-text-error); }
+.inlineval:focus-within { border-block-end-color: var(--color-border-focus); }
+
+/* ── Catalog settings ──────────────────────────────────────────────────────────
+   The industry pill carries its own rank, so the order survives being wrapped onto
+   three lines — position in a wrapped row is not a rank anybody can read. */
+.indpill {
+  display: inline-flex; align-items: baseline; gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-width-hairline) solid var(--color-border-control);
+  border-radius: var(--radius-pill);
+}
+.indpill__name { font-weight: var(--font-weight-semibold); }
+.indpill__rank {
+  font-size: var(--text-overline-size); font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-tracking); text-transform: uppercase;
+  color: var(--color-text-tertiary);
+}
+
+/* Suppliers. A solid dark button, not the page's primary — there are a dozen of
+   them on screen at once, and a dozen brand-orange buttons would make the one
+   action that matters on this page impossible to find. */
+.btn--dark {
+  background: var(--color-bg-inverse); color: var(--color-text-inverse);
+  border-color: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn--dark:hover { background: var(--color-text-secondary); }
+}
+.suptable th, .suptable td { vertical-align: middle; }
+.suptable__name { font-weight: var(--font-weight-semibold); text-align: start; }
+.suptable__more { display: flex; justify-content: center; padding-block-start: var(--space-4); }
+
+/* ── Sales tax ─────────────────────────────────────────────────────────────────
+   Two columns: the checkbox with its bucket name, then what the state of that
+   checkbox MEANS. The rule between them is what stops "Parts" and "All Parts
+   Treated as Tax Exempt" reading as one run-on phrase. */
+.taxgrid {
+  display: grid; grid-template-columns: auto 1fr;
+  gap: var(--space-3) 0; align-items: center;
+  margin-block-start: var(--space-1);
+}
+.taxrow__box { gap: var(--space-3); }
+.taxrow__name { font-weight: var(--font-weight-semibold); min-inline-size: 48px; }
+.taxrow__note {
+  padding-inline-start: var(--space-4);
+  margin-inline-start: var(--space-4);
+  border-inline-start: var(--border-width-hairline) solid var(--color-border-default);
+  font-size: var(--text-body-sm-size); color: var(--color-text-tertiary);
+}
+
+/* Where the company is registered to collect. Pills because it is a set — you add
+   one, you remove one, and there is no order to argue about. */
+.statepill {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  border: var(--border-width-hairline) solid var(--color-border-control);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-body-sm-size); font-weight: var(--font-weight-semibold);
+}
+.statepill__x {
+  border: 0; background: none; padding: 0; cursor: pointer;
+  color: var(--color-text-tertiary); display: inline-grid; place-items: center;
+}
+@media (hover: hover) and (pointer: fine) {
+  .statepill__x:hover { color: var(--color-text-error); }
+}
+/* The add control wears the same pill so the row reads as one set with a gap at the
+   end, rather than as a list of states and, separately, a form control. */
+.statepill--add { padding-inline: var(--space-3); color: var(--color-text-secondary);
+  cursor: pointer; font-weight: var(--font-weight-regular); }
+.statepill__pick {
+  appearance: none; border: 0; background: none; padding: 0; cursor: pointer;
+  font: inherit; color: inherit;
+}
+
+/* ── Group tiles ───────────────────────────────────────────────────────────────
+   Whole tiles rather than a radio list, because each choice carries a sentence
+   explaining it and the sentence is the point — "Sales" and "Technician" mean
+   nothing to somebody setting up an account for the first time. The radio is still
+   the real control and stays in the accessibility tree. */
+.grouplist { display: flex; flex-direction: column; gap: var(--space-3);
+  max-inline-size: 380px; margin-inline: auto; }
+.grouptile {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-md); cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) { .grouptile:hover { background: var(--color-bg-subtle); } }
+/* Selection thickens the border with an inset shadow, NOT with an outline. Outline
+   is the focus ring's, and a tile that is both selected and focused would otherwise
+   have the two fighting over one property — the ring would win and quietly strip
+   the selected tile of its weight. A shadow also costs no layout, so nothing shifts
+   by a pixel when a choice is made. */
+.grouptile--on {
+  border-color: var(--color-surface-brand-solid);
+  box-shadow: inset 0 0 0 1px var(--color-surface-brand-solid);
+  background: var(--color-surface-brand-subtle);
+}
+/* The focus ring floats OUTSIDE the tile, with a gap. At an offset of 1px it landed
+   on the border and was indistinguishable from the selected state — so the tile the
+   dialog happened to focus on opening read as a second chosen group. Selection is a
+   fill; focus is a ring; they must not be able to be mistaken for one another. */
+.grouptile:focus-within { outline: 2px solid var(--color-border-focus); outline-offset: 3px; }
+.grouptile__name { font-size: var(--text-body-lg-size); font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary); display: flex; align-items: baseline; gap: var(--space-2); }
+.grouptile__desc { font-size: var(--text-body-sm-size); color: var(--color-text-secondary); }
+/* What the tile actually grants. Now that the group IS the permissions, a tile that
+   only carried a job title would be asking somebody to choose between five things
+   without telling them what any of them do. */
+.grouptile__count { font-size: var(--text-caption-size); color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums; margin-block-start: 2px; }
+/* Which one they are in now. Beside the name rather than as a second selected
+   state, because "where you are" and "what you have picked" are different answers
+   the moment somebody clicks a different tile — and after that click this one has
+   to keep saying where they came from. */
+.grouptile__now {
+  font-size: var(--text-overline-size); font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-tracking); text-transform: uppercase;
+  color: var(--color-text-tertiary);
+}
+
+/* ── Review user permissions ───────────────────────────────────────────────────
+   A long dialog of near-identical rows, which is exactly the shape that becomes
+   unreadable without structure. The group headings carry a rule, and each row is a
+   label on the left and its one control hard against the right — so the eye can run
+   down the controls alone and see what is on. */
+.modal__eyebrow--brand { color: var(--color-text-brand); }
+.modal__title--lg { font-size: var(--text-heading-1-size);
+  line-height: var(--text-heading-1-line-height); }
+
+.permgroup + .permgroup { margin-block-start: var(--space-7); }
+.permgroup__title {
+  margin: 0 0 var(--space-2); padding-block-end: var(--space-2);
+  font-size: var(--text-heading-4-size); font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-default);
+}
+.permrow {
+  display: flex; align-items: center; gap: var(--space-4);
+  min-block-size: var(--size-control-lg);
+  padding-block: var(--space-2);
+}
+.permrow__label { flex: 1 1 auto; min-width: 0; display: flex; align-items: center;
+  flex-wrap: wrap; gap: var(--space-2); color: var(--color-text-primary); }
+/* Says where else the setting reaches. Quieter than the label, because it is a
+   consequence of the row rather than part of its name. */
+.permrow__note { font-size: var(--text-body-sm-size); color: var(--color-text-tertiary); }
+
+/* The indented children. The tee is drawn rather than typed so it cannot be read
+   out as a character by a screen reader — the relationship is already carried by
+   the row being disabled when its parent is off. */
+/* Indent alone, no connector. There was an L-shaped rule drawn in this gutter, and
+   at any width where the label wrapped it ran straight through the text — a line
+   struck across "Manage Approved Items" reads as struck out, which is the opposite
+   of what it meant. The indent says child, and the row disables itself when its
+   parent is off, which says it twice. */
+.permrow--child { padding-inline-start: var(--space-6); }
+/* Two levels deep — Submit Orders under Create & Edit Orders under View Costs &
+   Profit. A second step of indent rather than a repeat of the first, or the
+   grandchild would sit level with its parent and read as its sibling. */
+.permrow--d2 { padding-inline-start: var(--space-10); }
+
+/* A permission that cannot be turned off. The padlock sits on the track, over the
+   filled side, so it reads as "on and fastened" rather than as a third state. */
+.switch--locked { cursor: default; }
+.switch--locked .switch__track { position: relative; }
+.switch__lock {
+  position: absolute; inset-block-start: 50%; inset-inline-start: var(--space-2);
+  translate: 0 -50%; display: inline-grid; place-items: center;
+  color: var(--color-text-inverse); pointer-events: none;
+}
+/* Unavailable, not hidden: the reader needs to know the permission exists and that
+   its parent is what stands between them and it. */
+.permrow.is-blocked .permrow__label { color: var(--color-text-disabled); }
+.permrow.is-blocked .switch { opacity: .4; }
+
+/* A bordered control, not coloured text with a chevron floating somewhere to its
+   right. Borderless, it read as a label — and the browser's own arrow sits at the
+   far edge of the field, which on a value as long as "Authorized & Preferred
+   Brands" left a gap wide enough to look like two separate things.
+
+   So: appearance:none and a chevron drawn at a fixed distance from the text, the
+   same technique .select already uses, tightened up. The border is what says it can
+   be pressed. */
+.permpick {
+  appearance: none; cursor: pointer; flex: 0 0 auto;
+  padding: var(--space-1) var(--space-6) var(--space-1) var(--space-3);
+  border: var(--border-width-hairline) solid var(--color-border-control);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-raised);
+  font-family: inherit; font-size: var(--text-body-sm-size);
+  color: var(--color-text-brand); font-weight: var(--font-weight-semibold);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right var(--space-3) center, calc(100% - var(--space-3) + 5px) center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+@media (hover: hover) and (pointer: fine) {
+  .permpick:hover { border-color: var(--color-border-strong); }
+}
+.permpick:disabled {
+  color: var(--color-text-disabled); cursor: default;
+  background-color: var(--color-bg-subtle); border-color: var(--color-border-subtle);
+}
+
+.permsugg { display: flex; align-items: center; gap: var(--space-4);
+  margin-block-end: var(--space-5); }
+
+
+/* ── Arrange areas ─────────────────────────────────────────────────────────── */
+.arrange { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.arrange__row {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-md); background: var(--color-bg-raised);
+}
+.arrange__name { flex: 1 1 auto; min-width: 0; }
+/* The handle. A real button, because it is the keyboard control as well as the
+   thing the pointer grabs — a grip that only answers to a mouse leaves the reorder
+   unreachable without one. `grab` rather than `pointer`: this lifts, it does not
+   activate. */
+.arrange__grip {
+  border: 0; background: none; padding: var(--space-1); cursor: grab;
+  color: var(--color-text-tertiary); display: inline-grid; place-items: center;
+  /* The browser must not claim this gesture for scrolling or for a native drag —
+     both would take the pointer away mid-move. */
+  touch-action: none; -webkit-user-drag: none;
+}
+.arrange__grip:active { cursor: grabbing; }
+/* No text selection anywhere in the list while a row is being carried: a drag that
+   highlights three area names on its way past them looks broken. */
+.arrange__row { user-select: none; }
+.arrange__row--dragging { opacity: .4; }
+
+/* A LINE between rows, not a filled row. The distinction carries the meaning: a
+   filled target says "goes inside this one", which is what dropping a line onto
+   another line does elsewhere in this app. This one says "goes here", so it is
+   drawn in the gap the row will land in. */
+.arrange__row--over-a { box-shadow: 0 -2px 0 var(--color-surface-brand-solid); }
+.arrange__row--over-b { box-shadow: 0 2px 0 var(--color-surface-brand-solid); }
+
+/* A labelled value inside a menu, with its options expanding underneath. */
+.menufield { padding: var(--space-2) var(--menu-item-padding-x); }
+.menufield + .menufield { margin-block-start: var(--space-3); }
+.menufield__label {
+  display: block; margin-block-end: var(--space-1);
+  font-size: var(--text-body-sm-size); color: var(--color-text-secondary);
+}
+/* Underlined rather than boxed: it is a value being shown, not an empty field
+   waiting to be typed into. */
+.menufield__btn {
+  display: flex; align-items: center; gap: var(--space-3); inline-size: 100%;
+  padding: var(--space-1) 0;
+  border: 0; border-block-end: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: 0; background: none; cursor: pointer;
+  font-family: inherit; font-size: var(--text-body-md-size); text-align: start;
+  color: var(--color-text-primary);
+}
+.menufield__btn[aria-expanded="true"] { border-block-end-color: var(--color-state-focus-ring); }
+.menufield__value { flex: 1 1 auto; min-width: 0; font-weight: var(--font-weight-semibold);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Not chosen yet, so it reads as a prompt rather than as an answer. */
+.menufield__value--empty { font-weight: var(--font-weight-regular); color: var(--color-text-tertiary); }
+.menufield__btn > .i { flex: 0 0 auto; color: var(--color-text-secondary); }
+.menufield__list { margin-block-start: var(--space-2); }
+.menufield__list[hidden] { display: none; }
+.menu__custom { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3);
+  padding: var(--space-3) var(--menu-item-padding-x) 0; }
+
+.chiprow {
+  display: flex; gap: var(--space-2); overflow-x: auto; overscroll-behavior-x: contain;
+  /* Tight to the grid below: the chips filter those tiles, so the two read as one
+     block. 40px of air made the chips look like they belonged to the header. */
+  padding-block: var(--space-1); margin-block-end: var(--space-5);
+  scrollbar-width: thin;
+}
+/* The Brand menu and this row drive the same filter, so they must not read as the
+   same control. Previously both used --chip-bg/--chip-fg/--chip-border and were
+   indistinguishable. The menu button stays the primary affordance; a resting chip
+   drops to no fill, a subtle border and secondary text — present, clearly secondary.
+   Specificity note: .chiprow .chip and .chip[aria-pressed] both score (0,2,0), and
+   this rule comes later, so the selected state has to be restated below or it loses. */
+.chiprow .chip {
+  flex: 0 0 auto;
+  height: var(--chip-height-sm);              /* 24px against the button's 32px */
+  border-radius: var(--radius-pill);
+  background: transparent;                    /* filled button vs outlined chip */
+  color: var(--color-text-secondary);         /* #5B6678 — 5.81:1, still AA */
+  /* border.control (3.06:1), NOT border.subtle. With no fill, the border is the only
+     thing identifying this as a control, so it has to clear 3:1 per WCAG 1.4.11 —
+     the same rule that keeps inputs off border.default. Subdued comes from dropping
+     the fill and the type size, not from making the boundary disappear. */
+  border-color: var(--color-border-control);
+  font-size: var(--text-body-sm-size);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chiprow .chip:hover {
+    background: var(--chip-bg); color: var(--chip-fg); border-color: var(--chip-border);
+  }
+}
+/* Selected keeps full strength — which brands are on has to stay legible at a glance
+   across a scrolling row, and that signal is worth more than the tonal hierarchy. */
+.chiprow .chip[aria-pressed="true"] {
+  background: var(--chip-bg-selected); color: var(--chip-fg-selected);
+  border-color: var(--color-state-selected-border);
+}
+
+.catsec + .catsec { margin-block-start: var(--space-10); }
+.catsec__head {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-overline-size); line-height: var(--text-overline-line-height);
+  font-weight: var(--text-overline-weight); letter-spacing: var(--text-overline-tracking);
+  text-transform: uppercase; color: var(--color-text-secondary);
+}
+/* Row gap is deliberately larger than the column gap and much larger than anything
+   inside a tile: vertical space is what separates one product from the next, so it
+   has to beat the 4px holding a name to its own count. Columns stay tighter because
+   the tiles' own edges already divide them horizontally. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  column-gap: var(--space-5); row-gap: var(--space-8); }
+/* min-inline-size:0 is load-bearing. A grid item's default min-width is `auto`,
+   which refuses to shrink below the content's min-content width — and a 52-digit
+   model number with no spaces has an enormous one, so the tile burst out of its
+   column and overlapped its neighbours. */
+/* gap:0 — a shared flex gap applies between every child, so it set a 12px floor on
+   the name-to-price distance. The two gaps differ, so they are spaced individually. */
+.tile { display: flex; flex-direction: column; gap: 0;
+  min-inline-size: 0; color: inherit; text-decoration: none; }
+.tile__media {
+  aspect-ratio: 1; display: grid; place-items: center;
+  background: var(--card-bg);
+  border: var(--border-width-hairline) solid var(--card-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-tertiary);
+  transition: border-color var(--duration-fast) var(--easing-ease-out);
+}
+@media (hover: hover) and (pointer: fine) { .tile:hover .tile__media { border-color: var(--color-border-strong); } }
+.tile__name {
+  margin-block-start: var(--space-3);   /* 12px below the image, as before */
+  font-size: var(--text-body-md-size); line-height: var(--text-body-md-line-height);
+  font-weight: var(--font-weight-semibold);
+  /* Real AV-iQ names include long part numbers with no spaces or hyphens, so there
+     is no break opportunity for normal wrapping to use. `anywhere` lets the browser
+     break mid-token, and unlike break-word it also shrinks the min-content width,
+     which is what stops the grid track from being blown out in the first place. */
+  overflow-wrap: anywhere;
+  /* Clamped at two lines so a long name cannot grow the tile. The height is NOT
+     reserved: doing so aligned prices across a row, but left a one-line name with
+     20px of empty space before its own price — further than the gap to the next
+     row. Binding a price to its name matters more than aligning prices to each
+     other, so the box now takes its natural height.
+     Nothing is lost to the clamp: the full name stays in the DOM for assistive
+     tech, is on the title attribute for pointer users, and is on the product page. */
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  line-clamp: 2; overflow: hidden;
+}
+/* AV-iQ product shots are photographs on white with varying aspect ratios;
+   contain keeps them whole inside the square rather than cropping the product. */
+/* contain, not cover: an AV product shot is a photograph of a specific object on
+   white, and cropping it to fill a square is how a rack mount ends up looking like
+   a cable. The width/height attributes on the <img> are overridden here — they exist
+   only to reserve the aspect ratio before the image loads. */
+.tile__media img {
+  inline-size: 100%; block-size: 100%; object-fit: contain;
+  padding: var(--space-3);
+  /* Product photography is shot on white, which reads as a hole in dark theme. */
+  background: #fff; border-radius: inherit;
+}
+.tile__media--empty { color: var(--color-text-tertiary); }
+/* MSRP from getproductsjson. Labelled, because a list price is not a sell price.
+   --space-2 is exactly 8px / 0.5rem, and with the tile's shared gap removed it is
+   the whole distance. Alignment across a row comes from the name's reserved
+   two-line height, not from pushing the price to the bottom. */
+.tile__price {
+  margin-block-start: var(--space-1);   /* 4px — tight, so it reads as part of the name */
+  font-size: var(--text-body-sm-size); color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+/* .skel forces block-size:12px, which would flatten the square while loading. */
+.tile__media.skel { block-size: auto; }
+
+.catsec__more { margin-block-start: var(--space-4); }
+/* Centred, because this one closes a section rather than continuing a list. "Load
+   more" sits under the last row and belongs to it; "All AV (Pro) Categories" is the
+   end of the section and reads as its footer. */
+.catsec__more--center { display: flex; justify-content: center; margin-block-start: var(--space-6); }
+.catsec__all {
+  gap: var(--space-2);
+  border-radius: var(--radius-pill);
+  padding-inline: var(--space-5);
+}
+/* The chevron turns to point at what it just revealed. */
+.catsec__all > .i { transition: rotate var(--duration-fast) var(--easing-ease-out); }
+.catsec__all[aria-expanded="true"] > .i { rotate: 180deg; }
+@media (prefers-reduced-motion: reduce) { .catsec__all > .i { transition: none; } }
+
+/* ── Product detail ────────────────────────────────────────────────────────── */
+.pdhead { align-items: center; padding-block-end: var(--space-3); border-block-end: 0; }
+.pd__title { font-weight: var(--font-weight-semibold); }
+.pd__approve { border-radius: var(--radius-pill); }
+
+/* The descriptive name and MSRP sit on their own band under the title, as a second
+   header row rather than as page content. */
+.pdsub {
+  display: flex; align-items: baseline; gap: var(--space-4); flex-wrap: wrap;
+  padding: 0 var(--space-8) var(--space-4);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-default);
+}
+.pdsub__name { margin: 0; flex: 1 1 auto; min-width: 0;
+  font-size: var(--text-heading-4-size); color: var(--color-text-secondary); }
+.pdsub__msrp { margin: 0; font-size: var(--text-heading-3-size); white-space: nowrap; }
+.pdsub__msrp .dim { font-size: var(--text-caption-size); vertical-align: super; }
+
+.pdgrid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: var(--space-5); align-items: start; }
+@media (max-width: 1023px) { .pdgrid { grid-template-columns: minmax(0, 1fr); } }
+
+.pdmedia { padding: var(--space-5); }
+.pdmedia__stage {
+  position: relative; aspect-ratio: 4 / 3;
+  display: grid; place-items: center;
+  background: #fff; border-radius: var(--radius-lg); overflow: hidden;
+}
+.pdmedia__stage img { inline-size: 100%; block-size: 100%; object-fit: contain; padding: var(--space-6); }
+.pdmedia__nav {
+  position: absolute; inset-block-start: 50%; translate: 0 -50%;
+  inline-size: 40px; block-size: 40px; display: grid; place-items: center;
+  border: 0; background: none; cursor: pointer; color: var(--color-border-strong);
+}
+@media (hover: hover) and (pointer: fine) { .pdmedia__nav:hover { color: var(--color-text-primary); } }
+.pdmedia__nav--prev { inset-inline-start: 0; rotate: 180deg; }
+.pdmedia__nav--next { inset-inline-end: 0; }
+.pdmedia__thumbs { display: flex; gap: var(--space-2); margin-block-start: var(--space-4); flex-wrap: wrap; }
+.pdmedia__thumb {
+  inline-size: 56px; block-size: 56px; padding: 2px; cursor: pointer;
+  background: #fff; border: var(--border-width-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+}
+.pdmedia__thumb[aria-current="true"] { border-color: var(--color-border-selected); }
+.pdmedia__thumb img { inline-size: 100%; block-size: 100%; object-fit: contain; }
+.pdmedia__note {
+  display: flex; gap: var(--space-2); align-items: flex-start;
+  margin-block-start: var(--space-4);
+  font-size: var(--text-body-sm-size); color: var(--color-text-secondary);
+}
+.pdmedia__note-i--warning { color: var(--color-text-warning); }
+.pdmedia__note-i--info { color: var(--color-text-info); }
+
+.pd__cardtitle { margin: 0; font-size: var(--text-heading-4-size);
+  font-weight: var(--font-weight-semibold); }
+.pd__row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
+.pd__figures { text-align: end; flex: 0 0 auto; }
+.pd__basis { margin: var(--space-1) 0 0; font-size: var(--text-body-sm-size);
+  color: var(--color-text-secondary); display: flex; align-items: center; gap: var(--space-1); }
+.pd__info { border: 0; background: none; padding: 0; cursor: pointer;
+  color: var(--color-text-tertiary); display: inline-grid; place-items: center; }
+.pd__sell { font-size: var(--text-heading-3-size); font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums; }
+/* Not italic. Source Sans 3 is downloaded upright only (wght@300;400;600, no ital
+   axis), so asking for an italic face gets a SYNTHESISED one — the browser shears
+   the regular glyphs, which is the slightly-wrong slant that shows up on screen.
+   Secondary colour already separates this from the price above it. */
+.pd__profit { font-size: var(--text-body-sm-size); color: var(--color-text-secondary); }
+
+/* Split button: the primary action, plus a caret for the other ways to add it.
+   position:relative so the caret's menu hangs off THIS, not off the card — .menu is
+   absolutely positioned and would otherwise anchor to whichever ancestor happened
+   to be positioned first. */
+.pd__buy { position: relative; display: flex; margin-block-start: var(--space-5); }
+.pd__buy-main { flex: 1 1 auto; border-start-end-radius: 0; border-end-end-radius: 0; }
+.pd__buy-more { flex: 0 0 auto; padding-inline: var(--space-4);
+  border-start-start-radius: 0; border-end-start-radius: 0;
+  box-shadow: inset 1px 0 0 rgb(255 255 255 / 0.25); }
+
+.pd__supplier { font-size: var(--text-heading-4-size); font-weight: var(--font-weight-semibold); }
+.pd__sku { font-size: var(--text-code-sm-size); color: var(--color-text-secondary); }
+.pd__cost { font-size: var(--text-heading-4-size); font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums; }
+.pd__ea { font-size: var(--text-body-sm-size); font-weight: var(--font-weight-regular);
+  color: var(--color-text-secondary); }
+/* Same synthesised-italic problem as .pd__profit — tertiary colour and caption
+   size already mark this as an aside. */
+.pd__verified { font-size: var(--text-caption-size);
+  color: var(--color-text-tertiary); margin-block-start: var(--space-1); }
+.pd__derived { margin: var(--space-4) 0 0; font-size: var(--text-caption-size);
+  color: var(--color-text-tertiary); }
+
+.pd__section { margin-block-start: var(--space-6); }
+.pd__section:first-child { margin-block-start: 0; }
+.pd__h3 { margin: 0 0 var(--space-2); font-size: var(--text-heading-4-size);
+  font-weight: var(--font-weight-semibold); }
+.pd__hint { margin: 0 0 var(--space-4); color: var(--color-text-secondary);
+  font-size: var(--text-body-md-size); }
+.pd__lead { margin: 0 0 var(--space-4); font-size: var(--text-body-lg-size); }
+.pd__features { margin: 0; padding-inline-start: var(--space-5);
+  display: flex; flex-direction: column; gap: var(--space-2); }
+.pd__attached { list-style: none; margin: 0 0 var(--space-4); padding: 0;
+  display: flex; flex-direction: column; gap: var(--space-2); }
+.pd__attached li { display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3); background: var(--color-bg-subtle);
+  border-radius: var(--radius-md); font-size: var(--text-body-sm-size); }
+.pd__attached li button { margin-inline-start: auto; }
+/* Inverse fill, as in the reference — these are additive, not the page's main action. */
+.pd__addbtn { background: var(--color-bg-inverse); color: var(--color-text-inverse);
+  border-radius: var(--radius-pill); }
+
+/* ── Product card ──────────────────────────────────────────────────────────── */
+.pcard { position: relative; display: flex; flex-direction: column;
+  background: var(--card-bg); border: var(--border-width-hairline) solid var(--card-border);
+  border-radius: var(--card-radius); box-shadow: var(--card-shadow); overflow: hidden;
+  transition: border-color var(--duration-instant) var(--easing-ease-out),
+              box-shadow var(--duration-instant) var(--easing-ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .pcard:hover { border-color: var(--card-border-hover); box-shadow: var(--card-shadow-hover); }
+}
+.pcard:focus-within { border-color: var(--card-border-selected); }
+.pcard__media {
+  aspect-ratio: 4 / 3; display: grid; place-items: center;
+  background: var(--color-bg-subtle); color: var(--color-text-tertiary);
+  box-shadow: inset 0 0 0 1px var(--color-overlay-image);
+}
+.pcard__body { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1);
+  flex: 1 1 auto; }
+.pcard__mfr { font-size: var(--text-caption-size); color: var(--color-text-tertiary);
+  text-transform: uppercase; letter-spacing: var(--text-overline-tracking); }
+.pcard__name { margin: 0; font-size: var(--text-heading-5-size); font-weight: var(--font-weight-regular);
+  line-height: var(--text-heading-5-line-height);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  min-block-size: calc(var(--text-heading-5-line-height) * 2); }
+.pcard__name a { color: inherit; text-decoration: none; }
+/* One link in the a11y tree; the ::after overlay makes the whole card clickable. */
+.pcard__name a::after { content: ''; position: absolute; inset: 0; }
+.pcard__sku { font-family: var(--font-family-mono); font-size: var(--text-code-sm-size);
+  color: var(--color-text-tertiary); }
+.pcard__foot { display: flex; align-items: baseline; justify-content: space-between;
+  gap: var(--space-2); margin-block-start: auto; padding-block-start: var(--space-3); }
+.pcard__price { font-size: var(--text-heading-4-size); font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums; }
+.pcard__msrp { font-size: var(--text-caption-size); color: var(--color-text-tertiary);
+  text-decoration: line-through; font-variant-numeric: tabular-nums; }
+.pcard__actions { position: relative; z-index: 1; display: flex; gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-4); }
+.pcard__tools { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2);
+  z-index: 1; display: flex; gap: 2px; }
+
+/* ── Category tile ─────────────────────────────────────────────────────────── */
+.cattile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1);
+  padding: var(--space-4); text-align: start;
+  background: var(--card-bg); border: var(--border-width-hairline) solid var(--card-border);
+  border-radius: var(--card-radius); cursor: pointer; font-family: inherit;
+  color: var(--color-text-primary);
+  transition: border-color var(--duration-instant) var(--easing-ease-out);
+}
+@media (hover: hover) and (pointer: fine) { .cattile:hover { border-color: var(--card-border-hover); } }
+.cattile__icon { color: var(--color-text-brand); margin-block-end: var(--space-2); }
+.cattile__name { font-size: var(--text-body-md-size); font-weight: var(--font-weight-semibold); }
+.cattile__count { font-size: var(--text-caption-size); color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums; }
+
+/* ── Forced colours: re-assert boundaries our tints were carrying ─────────── */
+@media (forced-colors: active) {
+  .card, .pcard, .propcard, .input, .select, .btn, .badge, .chip, .modal, .drawer, .toast, .psection {
+    border: 1px solid ButtonBorder;
+  }
+  :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  [aria-current="page"], [aria-selected="true"] {
+    background: Highlight; color: HighlightText; forced-color-adjust: none;
+  }
+}
+
+/* ── Responsive shell ──────────────────────────────────────────────────────── */
+@media (max-width: 1023px) {
+  .shell { grid-template-columns: var(--size-shell-sidebar-collapsed) minmax(0, 1fr); }
+  .shell .navitem__label, .shell .navitem__count, .shell .navgroup__label { display: none; }
+  .shell .navitem { justify-content: center; padding-inline: 0; }
+  .pagehead, .toolbar, .view, .bulkbar { padding-inline: var(--space-6); }
+}
+@media (max-width: 767px) {
+  .pagehead { flex-direction: column; }
+  .pagehead__actions { inline-size: 100%; }
+  .pagehead__actions .btn { flex: 1 1 auto; }
+  .pagehead, .toolbar, .view, .bulkbar, .catalog { padding-inline: var(--space-4); }
+  .grid--cards, .grid--cat { grid-template-columns: minmax(0, 1fr); }
+  .brand__name { display: none; }
+}

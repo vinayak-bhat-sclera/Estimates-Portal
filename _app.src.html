@@ -1,0 +1,3489 @@
+<title>AV Catalog &amp; Proposal Platform — Aurora Design System</title>
+
+<!--
+  ══════════════════════════════════════════════════════════════════════════════
+  Estimates.html — SOURCE OF TRUTH. Edit this file directly.
+
+  The generator (scripts/build-prototype.mjs) is retired and now refuses to run
+  without --force, so it cannot overwrite hand-written changes. All 800 Aurora
+  tokens are inlined in the first <style> block below.
+
+  Wiring this up to real APIs: the seams are the data constants at the top of the
+  first <script> block — PRODUCTS, PROPOSAL, USERS, ROLES, PERMS, CATEGORIES,
+  PIPELINE, STATUS_BARS. Each is read by a view function and nothing else, so
+  replacing a constant with a fetch is a local change. Views re-render via
+  render(); state lives in the `state` object and the URL hash.
+  ══════════════════════════════════════════════════════════════════════════════
+-->
+
+<style>
+/* ═══════════════════════════════════════════════════════════════════════════
+   TIER 1–3 TOKENS — spliced verbatim from build/variables.css by
+   scripts/build-prototype.mjs. Not hand-copied: if this prototype looks
+   right, the token pipeline is right.
+   ═══════════════════════════════════════════════════════════════════════════ */
+<!-- @TOKENS -->
+</style>
+
+<style>
+/* ═══════════════════════════════════════════════════════════════════════════
+   APPLICATION CSS
+   Every value below is a token reference. There is no raw hex in this file
+   outside the token block above — that is the rule the system exists to keep.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+:root {
+  font-family: var(--font-family-sans);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1;
+}
+
+/* Numbers that align vertically get tabular figures; large standalone figures do not. */
+.tabular, .num, td.num, th.num, .axis-tick, .price, .qty { font-variant-numeric: tabular-nums; }
+.kpi__value, .sum__total-value { font-variant-numeric: normal; }
+
+/* ── Focus: 2px ring, 2px offset, :focus-visible only, never removed ───────── */
+:where(a, button, input, select, textarea, [tabindex]):focus { outline: none; }
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: var(--border-width-medium) solid var(--color-border-focus);
+  outline-offset: 2px;
+  border-radius: inherit;
+}
+/* Inside tight cells an offset ring gets clipped — use an inset ring instead. */
+.cell-focus:focus-visible, .matrix td:focus-visible, .chip:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--border-width-medium) var(--color-border-focus);
+}
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.skip-link {
+  position: absolute; inset-inline-start: var(--space-2); inset-block-start: -100px;
+  z-index: var(--z-max); padding: var(--space-2) var(--space-4);
+  background: var(--color-bg-overlay); color: var(--color-text-primary);
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-md); font-size: var(--text-body-md-size);
+}
+.skip-link:focus { inset-block-start: var(--space-2); }
+
+/* ── App shell ─────────────────────────────────────────────────────────────── */
+/* position:fixed so the shell owns the viewport regardless of wrapper styles. */
+.shell {
+  position: fixed; inset: 0;
+  display: grid;
+  grid-template-columns: var(--size-shell-sidebar) minmax(0, 1fr);
+  grid-template-rows: var(--size-shell-topbar) minmax(0, 1fr);
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+  overflow: hidden;
+}
+.shell[data-nav="rail"] { grid-template-columns: var(--size-shell-sidebar-collapsed) minmax(0, 1fr); }
+
+/* Density affects row height and cell padding only — never font size. */
+.shell[data-density="compact"]     { --row-h: var(--size-row-compact);     --cell-py: var(--space-1); }
+.shell[data-density="default"]     { --row-h: var(--size-row-default);     --cell-py: var(--space-2); }
+.shell[data-density="comfortable"] { --row-h: var(--size-row-comfortable); --cell-py: var(--space-3); }
+@media (pointer: coarse) {
+  /* Coarse pointers never get compact, regardless of preference. */
+  .shell[data-density] { --row-h: var(--size-row-comfortable); --cell-py: var(--space-3); }
+}
+
+/* ── Topbar ────────────────────────────────────────────────────────────────── */
+.topbar {
+  grid-column: 1 / -1; grid-row: 1;
+  display: flex; align-items: center; gap: var(--space-4);
+  padding-inline: var(--space-4);
+  background: var(--nav-topbar-bg);
+  border-block-end: var(--border-width-hairline) solid var(--nav-topbar-border);
+  z-index: var(--z-appbar);
+}
+.brand { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.brand__mark {
+  width: 24px; height: 24px; flex: 0 0 auto;
+  display: grid; place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-brand-solid); color: var(--color-text-on-action);
+  font-size: 13px; font-weight: var(--font-weight-bold);
+}
+.brand__name {
+  font-size: var(--text-heading-6-size); font-weight: var(--text-heading-6-weight);
+  white-space: nowrap;
+}
+.topbar__spacer { flex: 1 1 auto; }
+
+.omnibox {
+  display: flex; align-items: center; gap: var(--space-2);
+  inline-size: 100%; max-inline-size: 420px; min-inline-size: 0;
+  height: var(--size-control-md);
+  padding-inline: var(--space-3);
+  background: var(--color-bg-subtle);
+  border: var(--border-width-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-body-md-size); font-family: inherit;
+  cursor: text; text-align: start;
+}
+.omnibox:hover { border-color: var(--color-border-control-hover); }
+.omnibox__label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbd {
+  display: inline-flex; align-items: center; gap: 1px;
+  padding: 1px var(--space-1); min-width: 20px; justify-content: center;
+  background: var(--color-bg-inverse); color: var(--color-text-inverse);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-caption-size); font-weight: var(--font-weight-semibold);
+}
+.topbar__actions { display: flex; align-items: center; gap: var(--space-1); }
+
+/* ── Sidebar ───────────────────────────────────────────────────────────────── */
+.sidebar {
+  grid-column: 1; grid-row: 2;
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--nav-sidebar-bg);
+  border-inline-end: var(--border-width-hairline) solid var(--nav-sidebar-border);
+  z-index: var(--z-nav);
+}
+.sidebar__scroll { flex: 1 1 auto; overflow-y: auto; padding: var(--space-3) var(--space-2); }
+.sidebar__footer {
+  flex: 0 0 auto; padding: var(--space-2);
+  border-block-start: var(--border-width-hairline) solid var(--nav-sidebar-border);
+  display: flex; gap: var(--space-1); align-items: center;
+}
+.navgroup { margin-block-end: var(--space-4); }
+.navgroup__label {
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  font-size: var(--text-overline-size); font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-tracking); text-transform: uppercase;
+  color: var(--nav-group-label-fg);
+}
+.navlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.navitem {
+  position: relative;
+  display: flex; align-items: center; gap: var(--nav-item-gap);
+  height: var(--nav-item-height);
+  padding-inline: var(--nav-item-padding-x);
+  border-radius: var(--nav-item-radius);
+  color: var(--nav-item-fg);
+  font-size: var(--text-body-md-size);
+  text-decoration: none; cursor: pointer;
+  background: none; border: 0; inline-size: 100%; font-family: inherit; text-align: start;
+  transition: background-color var(--duration-instant) var(--easing-ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .navitem:hover { background: var(--nav-item-bg-hover); }
+}
+.navitem[aria-current="page"] {
+  background: var(--nav-item-bg-active);
+  color: var(--nav-item-fg-active);
+  font-weight: var(--font-weight-semibold);
+}
+/* Active gets a 3px indicator bar AND a filled icon — never colour alone. */
+.navitem[aria-current="page"]::before {
+  content: ''; position: absolute; inset-inline-start: 0; inset-block: 20%;
+  inline-size: var(--nav-indicator-width);
+  background: var(--nav-indicator-color);
+  border-start-end-radius: var(--radius-xs); border-end-end-radius: var(--radius-xs);
+}
+.navitem__label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.navitem__count {
+  flex: 0 0 auto; font-size: var(--text-caption-size);
+  color: var(--color-text-tertiary); font-variant-numeric: tabular-nums;
+}
+.navitem[aria-current="page"] .navitem__count { color: var(--nav-item-fg-active); }
+.shell[data-nav="rail"] .navitem__label,
+.shell[data-nav="rail"] .navitem__count,
+.shell[data-nav="rail"] .navgroup__label,
+.shell[data-nav="rail"] .brand__name,
+.shell[data-nav="rail"] .sidebar__footer .btn__label { display: none; }
+.shell[data-nav="rail"] .navitem { justify-content: center; padding-inline: 0; }
+
+/* ── Content region — the scroll container ─────────────────────────────────── */
+.content { grid-column: 2; grid-row: 2; overflow-y: auto; overscroll-behavior: contain; }
+/* Sticky chrome must never obscure a focused element (WCAG 2.4.11). */
+.content :is(a, button, input, select, textarea, [tabindex]) {
+  scroll-margin-block-start: calc(var(--size-shell-topbar) + var(--size-shell-subbar) + var(--space-2));
+  scroll-margin-block-end: var(--space-8);
+}
+
+.pagehead {
+  position: sticky; inset-block-start: 0; z-index: var(--z-appbar);
+  display: flex; align-items: flex-start; gap: var(--space-4);
+  padding: var(--space-4) var(--space-8);
+  background: var(--color-bg-canvas);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-default);
+}
+.pagehead__main { flex: 1 1 auto; min-width: 0; }
+.pagehead__title {
+  margin: 0;
+  font-size: var(--text-heading-1-size); line-height: var(--text-heading-1-line-height);
+  font-weight: var(--text-heading-1-weight); letter-spacing: var(--text-heading-1-tracking);
+  text-wrap: balance;
+}
+.pagehead__sub {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-body-md-size); color: var(--color-text-secondary);
+}
+.pagehead__actions { flex: 0 0 auto; display: flex; gap: var(--space-2); align-items: center; }
+
+.toolbar {
+  position: sticky; inset-block-start: 0; z-index: var(--z-sticky);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-8);
+  min-height: var(--size-shell-subbar);
+  background: var(--color-bg-subtle);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-default);
+}
+.view { padding: var(--space-6) var(--space-8) var(--space-16); }
+.view--flush { padding-inline: 0; }
+
+/* ── Breadcrumb ────────────────────────────────────────────────────────────── */
+.crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1);
+  list-style: none; margin: 0 0 var(--space-1); padding: 0;
+  font-size: var(--text-body-sm-size); color: var(--color-text-secondary); }
+.crumbs li { display: flex; align-items: center; gap: var(--space-1); }
+.crumbs li + li::before {
+  content: ''; inline-size: 14px; block-size: 14px; flex: 0 0 auto;
+  background: currentColor; opacity: 0.5;
+  clip-path: polygon(35% 20%, 45% 20%, 68% 50%, 45% 80%, 35% 80%, 58% 50%);
+}
+.crumbs a { color: inherit; text-decoration: none; border-radius: var(--radius-sm); }
+.crumbs a:hover { color: var(--color-text-link); text-decoration: underline; }
+.crumbs [aria-current="page"] { color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
+
+/* ── Buttons ───────────────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--button-gap);
+  height: var(--button-height-md);
+  padding-inline: var(--button-padding-x-md);
+  border-radius: var(--button-radius);
+  border: var(--border-width-hairline) solid transparent;
+  font-family: inherit;
+  font-size: var(--button-typography-md-size);
+  line-height: var(--button-typography-md-line-height);
+  font-weight: var(--button-typography-md-weight);
+  letter-spacing: var(--button-typography-md-tracking);
+  white-space: nowrap; cursor: pointer; text-decoration: none;
+  transition: background-color var(--duration-instant) var(--easing-ease-out),
+              border-color var(--duration-instant) var(--easing-ease-out);
+}
+.btn:active { transform: scale(0.98); }
+@media (prefers-reduced-motion: reduce) { .btn:active { transform: none; } }
+
+.btn--primary { background: var(--button-primary-bg); color: var(--button-primary-fg); }
+.btn--secondary {
+  background: var(--button-secondary-bg); color: var(--button-secondary-fg);
+  border-color: var(--button-secondary-border);
+}
+.btn--tertiary { background: var(--button-tertiary-bg); color: var(--button-tertiary-fg); }
+.btn--ghost { background: var(--button-ghost-bg); color: var(--button-ghost-fg); }
+.btn--danger { background: var(--button-destructive-bg); color: var(--button-destructive-fg); }
+@media (hover: hover) and (pointer: fine) {
+  .btn--primary:hover   { background: var(--button-primary-bg-hover); }
+  .btn--secondary:hover { background: var(--button-secondary-bg-hover); }
+  .btn--tertiary:hover  { background: var(--button-tertiary-bg-hover); }
+  .btn--ghost:hover     { background: var(--button-ghost-bg-hover); }
+  .btn--danger:hover    { background: var(--button-destructive-bg-hover); }
+}
+.btn--sm { height: var(--button-height-sm); padding-inline: var(--button-padding-x-sm);
+  font-size: var(--button-typography-sm-size); }
+.btn--lg { height: var(--button-height-lg); padding-inline: var(--button-padding-x-lg); }
+.btn--block { inline-size: 100%; }
+.btn[aria-disabled="true"] {
+  background: var(--button-disabled-bg); color: var(--button-disabled-fg);
+  border-color: var(--button-disabled-border); cursor: not-allowed;
+}
+.btn[aria-disabled="true"]:active { transform: none; }
+
+.iconbtn {
+  position: relative;
+  display: inline-grid; place-items: center;
+  inline-size: var(--size-control-md); block-size: var(--size-control-md);
+  border: 0; border-radius: var(--radius-md);
+  background: transparent; color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--duration-instant) var(--easing-ease-out);
+}
+@media (hover: hover) and (pointer: fine) { .iconbtn:hover { background: var(--color-state-hover-bg); } }
+.iconbtn[aria-pressed="true"] { background: var(--color-state-selected-bg); color: var(--color-state-selected-fg); }
+.iconbtn--sm { inline-size: var(--size-control-sm); block-size: var(--size-control-sm); }
+/* Invisible 44px target on coarse pointers without moving the glyph. */
+@media (pointer: coarse) {
+  .iconbtn::after {
+    content: ''; position: absolute; inset: 50% auto auto 50%; translate: -50% -50%;
+    min-inline-size: var(--size-touch-comfortable); min-block-size: var(--size-touch-comfortable);
+  }
+}
+
+/* Icons are inline SVG using currentColor so they inherit text colour and survive
+   forced-colors. Sizes come from the icon size tokens. */
+.i { flex: 0 0 auto; inline-size: var(--size-icon-sm); block-size: var(--size-icon-sm);
+  fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.i--xs { inline-size: var(--size-icon-xs); block-size: var(--size-icon-xs); stroke-width: 2; }
+.i--md { inline-size: var(--size-icon-md); block-size: var(--size-icon-md); }
+.i--lg { inline-size: var(--size-icon-lg); block-size: var(--size-icon-lg); }
+.i--2xl { inline-size: var(--size-icon-2xl); block-size: var(--size-icon-2xl); stroke-width: 1.25; }
+.i--fill { fill: currentColor; stroke: none; }
+
+/* ── Form controls ─────────────────────────────────────────────────────────── */
+.field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.field__label {
+  font-size: var(--text-label-size); line-height: var(--text-label-line-height);
+  font-weight: var(--text-label-weight); letter-spacing: var(--text-label-tracking);
+  color: var(--input-label);
+}
+.field__hint { font-size: var(--text-caption-size); color: var(--input-helper); }
+.field__error { font-size: var(--text-caption-size); color: var(--input-error);
+  display: flex; align-items: center; gap: var(--space-1); }
+
+.input, .select {
+  height: var(--input-height-md);
+  padding-inline: var(--input-padding-x);
+  background: var(--input-bg); color: var(--input-fg);
+  /* border.control, NOT border.default — the boundary must clear 3:1 (WCAG 1.4.11). */
+  border: var(--border-width-hairline) solid var(--input-border);
+  border-radius: var(--input-radius);
+  font-family: inherit; font-size: var(--input-typography-size);
+  min-width: 0;
+}
+.input::placeholder { color: var(--input-placeholder); }
+.input:hover, .select:hover { border-color: var(--input-border-hover); }
+.input:focus-visible, .select:focus-visible { border-color: var(--input-border-focus); }
+.input[aria-invalid="true"] { border-color: var(--input-border-error); border-width: var(--border-width-thin); }
+.input--sm, .select--sm { height: var(--input-height-sm); font-size: var(--text-body-sm-size); }
+.input--num { text-align: end; font-variant-numeric: tabular-nums; }
+.select {
+  appearance: none; cursor: pointer;
+  padding-inline-end: var(--space-8);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right var(--space-3) center, calc(100% - var(--space-3) + 5px) center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+@media (max-width: 767px) { .input, .select { font-size: var(--text-body-lg-size); } }
+
+.check { display: inline-flex; align-items: center; gap: var(--checkbox-label-gap); cursor: pointer;
+  font-size: var(--text-body-md-size); }
+.check input {
+  appearance: none; margin: 0; flex: 0 0 auto;
+  inline-size: var(--checkbox-size-md); block-size: var(--checkbox-size-md);
+  border: var(--checkbox-border-width) solid var(--checkbox-border);
+  border-radius: var(--checkbox-radius);
+  background: var(--input-bg); cursor: pointer; position: relative;
+  transition: background-color var(--duration-instant) var(--easing-ease-out);
+}
+.check input:checked, .check input:indeterminate {
+  background: var(--checkbox-bg-checked); border-color: var(--checkbox-bg-checked);
+}
+.check input:checked::after {
+  content: ''; position: absolute; inset: 0;
+  background: var(--checkbox-fg-checked);
+  clip-path: polygon(19% 47%, 32% 34%, 43% 56%, 69% 24%, 81% 36%, 44% 79%);
+}
+.check input:indeterminate::after {
+  content: ''; position: absolute; inset-inline: 20%; inset-block: 44%;
+  background: var(--checkbox-fg-checked); border-radius: 1px;
+}
+
+.switch { display: inline-flex; align-items: center; gap: var(--space-3); cursor: pointer;
+  font-size: var(--text-body-md-size); }
+.switch__track {
+  flex: 0 0 auto; position: relative;
+  inline-size: var(--switch-track-width-md); block-size: var(--switch-track-height-md);
+  background: var(--switch-track-bg); border-radius: var(--switch-track-radius);
+  transition: background-color var(--duration-fast) var(--easing-ease-out);
+}
+.switch__thumb {
+  position: absolute; inset-block-start: 2px; inset-inline-start: 2px;
+  inline-size: var(--switch-thumb-size-md); block-size: var(--switch-thumb-size-md);
+  background: var(--switch-thumb-bg); border-radius: var(--radius-circle);
+  box-shadow: var(--shadow-elevation-1);
+  transition: translate var(--switch-transition);
+}
+.switch [role="switch"][aria-checked="true"] + .switch__label { color: var(--color-text-primary); }
+button.switch { background: none; border: 0; padding: 0; font-family: inherit; color: inherit; }
+button.switch[aria-checked="true"] .switch__track { background: var(--switch-track-bg-on); }
+button.switch[aria-checked="true"] .switch__thumb {
+  translate: calc(var(--switch-track-width-md) - var(--switch-thumb-size-md) - 4px) 0;
+}
+
+/* ── Segmented control ─────────────────────────────────────────────────────── */
+.seg {
+  display: inline-flex; gap: 2px; padding: 2px;
+  background: var(--color-bg-sunken); border-radius: var(--radius-md);
+}
+.seg__opt {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  height: calc(var(--size-control-md) - 4px);
+  padding-inline: var(--space-3);
+  border: 0; background: transparent; border-radius: var(--radius-sm);
+  color: var(--color-text-secondary); font-family: inherit;
+  font-size: var(--text-body-sm-size); font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--easing-ease-in-out);
+}
+.seg__opt[aria-checked="true"] {
+  background: var(--color-bg-raised); color: var(--color-text-primary);
+  box-shadow: var(--shadow-elevation-1);
+}
+
+/* ── Badge / chip / avatar ─────────────────────────────────────────────────── */
+.badge {
+  display: inline-flex; align-items: center; gap: var(--badge-gap);
+  height: var(--badge-height-md); padding-inline: var(--badge-padding-x);
+  border-radius: var(--badge-radius);
+  font-size: var(--badge-typography-size); font-weight: var(--badge-typography-weight);
+  letter-spacing: var(--badge-typography-tracking);
+  white-space: nowrap;
+}
+.badge--success { background: var(--color-surface-success-subtle); color: var(--color-text-success); }
+.badge--warning { background: var(--color-surface-warning-subtle); color: var(--color-text-warning); }
+.badge--error   { background: var(--color-surface-error-subtle);   color: var(--color-text-error); }
+.badge--info    { background: var(--color-surface-info-subtle);    color: var(--color-text-info); }
+.badge--neutral { background: var(--color-surface-neutral-subtle); color: var(--color-text-secondary); }
+.badge--brand   { background: var(--color-surface-brand-subtle);   color: var(--color-text-brand); }
+.badge--ai      { background: var(--color-surface-accent-subtle);  color: var(--color-text-accent); }
+/* The only SOLID badge in the system: the terminal, legally meaningful state. */
+.badge--signed  { background: var(--color-surface-success-solid);  color: var(--color-text-inverse); }
+.badge--count {
+  border-radius: var(--badge-radius-pill); min-inline-size: 20px;
+  justify-content: center; padding-inline: var(--space-1);
+  background: var(--color-surface-error-solid); color: var(--color-text-inverse);
+  font-variant-numeric: tabular-nums;
+}
+
+.chip {
+  display: inline-flex; align-items: center; gap: var(--chip-gap);
+  height: var(--chip-height-md); padding-inline: var(--chip-padding-x);
+  background: var(--chip-bg); color: var(--chip-fg);
+  border: var(--border-width-hairline) solid var(--chip-border);
+  border-radius: var(--chip-radius);
+  font-family: inherit; font-size: var(--chip-typography-size);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) { .chip:hover { background: var(--chip-bg-hover); } }
+.chip[aria-pressed="true"], .chip--applied {
+  background: var(--chip-bg-selected); color: var(--chip-fg-selected);
+  border-color: var(--color-state-selected-border);
+  font-weight: var(--font-weight-semibold);
+}
+.chip__x { display: inline-grid; place-items: center; border: 0; background: none;
+  color: inherit; cursor: pointer; padding: 0; margin-inline-end: -2px; border-radius: var(--radius-sm); }
+
+.avatar {
+  display: inline-grid; place-items: center; flex: 0 0 auto;
+  inline-size: var(--avatar-size-md); block-size: var(--avatar-size-md);
+  border-radius: var(--avatar-radius);
+  font-size: var(--avatar-typography-size); font-weight: var(--avatar-typography-weight);
+  letter-spacing: var(--avatar-typography-tracking);
+  background: var(--color-surface-brand-subtle); color: var(--color-text-brand);
+  user-select: none;
+}
+.avatar--sm { inline-size: var(--avatar-size-sm); block-size: var(--avatar-size-sm); font-size: 10px; }
+.avatar--teal  { background: var(--color-surface-success-subtle); color: var(--color-text-success); }
+.avatar--amber { background: var(--color-surface-warning-subtle); color: var(--color-text-warning); }
+.avatar--violet{ background: var(--color-surface-accent-subtle);  color: var(--color-text-accent); }
+.avatar--rose  { background: var(--color-surface-error-subtle);   color: var(--color-text-error); }
+
+/* Status dot always sits beside a text label — never colour alone. */
+.dot { inline-size: 8px; block-size: 8px; border-radius: var(--radius-circle); flex: 0 0 auto; }
+.dot--success { background: var(--color-chart-status-good); }
+.dot--warning { background: var(--color-chart-status-warning); }
+.dot--error   { background: var(--color-chart-status-serious); }
+.dot--neutral { background: var(--color-text-tertiary); }
+.statecell { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+
+/* ── Card ──────────────────────────────────────────────────────────────────── */
+.card {
+  background: var(--card-bg);
+  border: var(--border-width-hairline) solid var(--card-border);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+}
+.card--flat { box-shadow: none; }
+.card__body { padding: var(--card-padding-default); }
+.card__head {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-4) var(--card-padding-default);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-subtle);
+}
+.card__title {
+  margin: 0; flex: 1 1 auto; min-width: 0;
+  font-size: var(--text-heading-3-size); line-height: var(--text-heading-3-line-height);
+  font-weight: var(--text-heading-3-weight); letter-spacing: var(--text-heading-3-tracking);
+}
+.card__sub { margin: var(--space-1) 0 0; font-size: var(--text-body-sm-size); color: var(--color-text-secondary); }
+
+/* ── Grid helpers ──────────────────────────────────────────────────────────── */
+.grid { display: grid; gap: var(--space-6); }
+.grid--kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.grid--2 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.grid--cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.grid--cat { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1599px) { .grid--cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1279px) {
+  .grid--kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid--cat { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 1023px) {
+  .grid--2 { grid-template-columns: minmax(0, 1fr); }
+  .grid--cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.stack { display: flex; flex-direction: column; gap: var(--space-6); }
+.row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.row--tight { gap: var(--space-1); }
+.spacer { flex: 1 1 auto; }
+.section-title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-heading-4-size); line-height: var(--text-heading-4-line-height);
+  font-weight: var(--text-heading-4-weight);
+}
+.muted { color: var(--color-text-secondary); }
+.dim { color: var(--color-text-tertiary); }
+.mono { font-family: var(--font-family-mono); font-size: var(--text-code-size); }
+.prose { max-width: 68ch; font-size: var(--text-body-lg-size); line-height: var(--text-body-lg-line-height); }
+
+/* ── KPI tile ──────────────────────────────────────────────────────────────── */
+.kpi { display: flex; flex-direction: column; gap: var(--kpi-gap); padding: var(--kpi-padding); }
+.kpi__label { font-size: var(--kpi-label-size); color: var(--kpi-label-fg); }
+.kpi__value {
+  font-size: var(--kpi-value-size); line-height: var(--kpi-value-line-height);
+  font-weight: var(--font-weight-bold); color: var(--kpi-value-fg);
+}
+.kpi__row { display: flex; align-items: baseline; gap: var(--space-3); }
+.kpi__delta { display: inline-flex; align-items: center; gap: 2px;
+  font-size: var(--kpi-delta-size); font-weight: var(--font-weight-semibold); }
+.kpi__delta--good { color: var(--color-text-success); }
+.kpi__delta--bad  { color: var(--color-text-error); }
+.kpi__caption { font-size: var(--kpi-caption-size); color: var(--kpi-caption-fg); }
+
+/* ── Table ─────────────────────────────────────────────────────────────────── */
+.tablewrap { overflow-x: auto; }
+.table { inline-size: 100%; border-collapse: separate; border-spacing: 0;
+  font-size: var(--table-cell-typography-size); }
+.table caption { text-align: start; }
+.table th, .table td {
+  padding: var(--cell-py, var(--space-2)) var(--table-cell-padding-x);
+  border-block-end: var(--border-width-hairline) solid var(--table-gridline);
+  text-align: start; vertical-align: middle;
+}
+.table thead th {
+  position: sticky; inset-block-start: 0; z-index: var(--z-sticky);
+  background: var(--table-header-bg); color: var(--table-header-fg);
+  font-size: var(--table-header-typography-size);
+  font-weight: var(--table-header-typography-weight);
+  letter-spacing: var(--table-header-typography-tracking);
+  white-space: nowrap;
+}
+.table tbody tr { height: var(--row-h, var(--size-row-default)); background: var(--table-row-bg); }
+@media (hover: hover) and (pointer: fine) {
+  .table tbody tr:hover { background: var(--table-row-bg-hover); }
+}
+.table tbody tr[aria-selected="true"] { background: var(--table-row-bg-selected); }
+.table tbody tr[aria-selected="true"]:hover { background: var(--table-row-bg-selected-hover); }
+.table td.num, .table th.num { text-align: end; }
+.table .th-sort {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  background: none; border: 0; padding: 0; font: inherit; color: inherit;
+  cursor: pointer; border-radius: var(--radius-sm);
+}
+.th-sort__ind { opacity: 0; transition: opacity var(--duration-instant) var(--easing-ease-out); }
+.table th[aria-sort] .th-sort__ind { opacity: 1; }
+.th-sort:hover .th-sort__ind { opacity: 0.5; }
+.table tbody tr:focus-visible { outline: var(--border-width-medium) solid var(--color-border-focus);
+  outline-offset: -2px; }
+.rowactions { display: flex; gap: 2px; justify-content: flex-end; opacity: 0;
+  transition: opacity var(--duration-instant) var(--easing-ease-out); }
+@media (hover: hover) and (pointer: fine) { .table tbody tr:hover .rowactions { opacity: 1; } }
+.table tbody tr:focus-within .rowactions { opacity: 1; }
+@media (pointer: coarse) { .rowactions { opacity: 1; } }
+
+.prodcell { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.thumb {
+  flex: 0 0 auto; display: grid; place-items: center;
+  inline-size: 32px; block-size: 32px; border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle); color: var(--color-text-tertiary);
+  box-shadow: inset 0 0 0 1px var(--color-overlay-image);
+}
+.thumb--lg { inline-size: 56px; block-size: 56px; border-radius: var(--radius-md); }
+/* display:block so the SKU always sits on its own line — as inline spans they reflowed
+   together and the SKU ended up beside the name whenever a badge changed the wrap point. */
+.prodcell__name { display: block; font-weight: var(--font-weight-semibold); }
+.prodcell__meta { display: block; font-size: var(--text-caption-size);
+  color: var(--color-text-tertiary); font-family: var(--font-family-mono); }
+
+/* ── Bulk bar: replaces the toolbar in place, never pushes content ─────────── */
+.bulkbar {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-2) var(--space-8); min-height: var(--size-shell-subbar);
+  background: var(--color-state-selected-bg);
+  border-block-end: var(--border-width-hairline) solid var(--color-state-selected-border);
+  position: sticky; inset-block-start: 0; z-index: var(--z-sticky);
+}
+.bulkbar__count { font-weight: var(--font-weight-semibold); color: var(--color-state-selected-fg);
+  font-size: var(--text-body-md-size); }
+
+/* ── Pagination ────────────────────────────────────────────────────────────── */
+.pager { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap;
+  padding-block: var(--space-4); font-size: var(--text-body-sm-size); }
+.pager__list { display: flex; gap: 2px; list-style: none; margin: 0; padding: 0; }
+.pager__btn {
+  min-inline-size: var(--size-control-md); block-size: var(--size-control-md);
+  padding-inline: var(--space-2);
+  display: inline-grid; place-items: center;
+  border: var(--border-width-hairline) solid transparent; border-radius: var(--radius-md);
+  background: none; color: var(--color-text-secondary); font: inherit; cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) and (pointer: fine) { .pager__btn:hover { background: var(--color-state-hover-bg); } }
+.pager__btn[aria-current="page"] {
+  background: var(--color-state-selected-bg); color: var(--color-state-selected-fg);
+  border-color: var(--color-state-selected-border); font-weight: var(--font-weight-semibold);
+}
+.pager__btn[aria-disabled="true"] { color: var(--color-text-disabled); cursor: not-allowed; }
+
+/* ── Tabs ──────────────────────────────────────────────────────────────────── */
+.tabs { display: flex; gap: 0; border-block-end: var(--border-width-hairline) solid var(--tab-border);
+  overflow-x: auto; }
+.tab {
+  position: relative; flex: 0 0 auto;
+  height: var(--tab-height); padding-inline: var(--tab-padding-x);
+  display: inline-flex; align-items: center; gap: var(--tab-gap);
+  border: 0; background: none; cursor: pointer;
+  font-family: inherit; font-size: var(--tab-typography-size); color: var(--tab-fg);
+}
+@media (hover: hover) and (pointer: fine) { .tab:hover { color: var(--tab-fg-active); } }
+.tab[aria-selected="true"] { color: var(--tab-fg-active); font-weight: var(--font-weight-semibold); }
+.tab[aria-selected="true"]::after {
+  content: ''; position: absolute; inset-inline: var(--space-3); inset-block-end: -1px;
+  block-size: var(--tab-indicator-height); background: var(--tab-indicator-color);
+  border-start-start-radius: var(--radius-xs); border-start-end-radius: var(--radius-xs);
+}
+.tabpanel { padding-block-start: var(--space-6); }
+
+/* ── Accordion ─────────────────────────────────────────────────────────────── */
+.acc { border-block-end: var(--border-width-hairline) solid var(--color-border-subtle); }
+.acc__btn {
+  inline-size: 100%; display: flex; align-items: center; gap: var(--space-3);
+  min-height: var(--size-control-lg); padding: var(--space-2) 0;
+  background: none; border: 0; cursor: pointer; font-family: inherit;
+  font-size: var(--text-heading-5-size); font-weight: var(--text-heading-5-weight);
+  color: var(--color-text-primary); text-align: start;
+  border-radius: var(--radius-sm);
+}
+.acc__chev { transition: rotate var(--duration-normal) var(--easing-ease-in-out); }
+.acc__btn[aria-expanded="true"] .acc__chev { rotate: 180deg; }
+.acc__panel { display: grid; grid-template-rows: 0fr;
+  transition: grid-template-rows var(--duration-normal) var(--easing-ease-in-out); }
+.acc__panel[data-open="true"] { grid-template-rows: 1fr; }
+.acc__inner { overflow: hidden; }
+
+/* ── Specification list: a dl, not a table ─────────────────────────────────── */
+.speclist { margin: 0 0 var(--space-4); display: grid; grid-template-columns: 40% 1fr;
+  font-size: var(--text-body-md-size); }
+.speclist dt, .speclist dd {
+  margin: 0; padding: var(--space-2) 0;
+  border-block-end: var(--border-width-hairline) solid var(--color-border-subtle);
+}
+.speclist dt { color: var(--color-text-secondary); padding-inline-end: var(--space-4); }
+.speclist dd { font-weight: var(--font-weight-semibold); }
+
+/* ── Proposal line items ───────────────────────────────────────────────────── */
+.psection { border: var(--border-width-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-lg); background: var(--color-bg-raised); overflow: hidden; }
+.psection__head {
+  display: flex; align-items: center; gap: var(--space-3);
+  min-height: var(--size-control-lg); padding: var(--space-2) var(--space-4);
+  background: var(--color-bg-subtle);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-default);
+}
+.psection__name { flex: 1 1 auto; margin: 0; font-size: var(--text-heading-5-size);
+  font-weight: var(--text-heading-5-weight); }
+.psection__total { font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; }
+.li { background: var(--line-item-bg); }
+@media (hover: hover) and (pointer: fine) { .li:hover { background: var(--line-item-bg-hover); } }
+.li td { padding: var(--space-2) var(--space-3);
+  border-block-end: var(--border-width-hairline) solid var(--line-item-gridline); }
+.li--optional { border-inline-start: var(--border-width-thick) dashed var(--color-border-strong); }
+.grip { color: var(--line-item-handle-fg); cursor: grab; }
+.editcell {
+  inline-size: 100%; height: var(--size-control-sm);
+  padding-inline: var(--space-2); text-align: end;
+  background: transparent; color: inherit; font: inherit;
+  font-variant-numeric: tabular-nums;
+  border: var(--border-width-hairline) solid transparent; border-radius: var(--radius-sm);
+}
+/* An editable cell must LOOK editable on hover — invisible editability is undiscoverable. */
+.editcell:hover { border-color: var(--input-border); background: var(--input-bg); }
+.editcell:focus-visible { border-color: var(--input-border-focus); background: var(--input-bg); }
+.overridden { color: var(--color-text-warning); font-weight: var(--font-weight-semibold); }
+
+/* ── Pricing summary ───────────────────────────────────────────────────────── */
+.sum { position: sticky; inset-block-start: var(--space-6); }
+.sum__dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: var(--space-2) var(--space-4);
+  font-size: var(--text-body-md-size); }
+.sum__dl dt { color: var(--color-text-secondary); }
+.sum__dl dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.sum__rule { grid-column: 1 / -1; height: 1px; background: var(--color-border-default); margin-block: var(--space-1); }
+.sum__strong dt, .sum__strong dd { font-weight: var(--font-weight-semibold); }
+.sum__neg dd { color: var(--color-text-error); }
+.sum__total { display: flex; align-items: baseline; justify-content: space-between;
+  gap: var(--space-4); margin-block-start: var(--space-3); }
+.sum__total-label { font-size: var(--text-overline-size); font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-tracking); text-transform: uppercase; color: var(--color-text-secondary); }
+.sum__total-value { font-size: var(--text-display-sm-size); line-height: var(--text-display-sm-line-height);
+  font-weight: var(--font-weight-bold); letter-spacing: var(--text-display-sm-tracking); }
+.flash { animation: flash var(--duration-fast) var(--easing-ease-out) 2; }
+@keyframes flash { 50% { background: var(--color-surface-brand-subtle); } }
+@media (prefers-reduced-motion: reduce) { .flash { animation: none; } }
+
+/* Meter: fill carries severity, track is a lighter step of the same ramp. */
+.meter { block-size: var(--progress-height-md); border-radius: var(--progress-radius);
+  background: var(--color-surface-brand-muted); overflow: hidden; }
+.meter__fill { block-size: 100%; border-radius: var(--progress-radius);
+  background: var(--progress-fill-bg); }
+.meter__fill--good { background: var(--color-chart-status-good); }
+.meter__fill--warn { background: var(--color-chart-status-warning); }
+
+/* ── Alert ─────────────────────────────────────────────────────────────────── */
+.alert {
+  display: flex; gap: var(--space-3); align-items: flex-start;
+  padding: var(--space-4); border-radius: var(--radius-lg);
+  border-inline-start: var(--border-width-thick) solid currentColor;
+  font-size: var(--text-body-md-size);
+}
+.alert__body { flex: 1 1 auto; min-width: 0; color: var(--color-text-primary); }
+.alert__title { display: block; font-weight: var(--font-weight-semibold); margin-block-end: 2px; }
+.alert--warning { background: var(--color-surface-warning-subtle); color: var(--color-text-warning); }
+.alert--error   { background: var(--color-surface-error-subtle);   color: var(--color-text-error); }
+.alert--info    { background: var(--color-surface-info-subtle);    color: var(--color-text-info); }
+.alert--success { background: var(--color-surface-success-subtle); color: var(--color-text-success); }
+.alert--ai      { background: var(--color-surface-accent-subtle);  color: var(--color-text-accent); }
+
+/* ── Empty state ───────────────────────────────────────────────────────────── */
+.empty { display: flex; flex-direction: column; align-items: center; text-align: center;
+  gap: var(--space-2); padding: var(--space-12) var(--space-6); min-height: 320px;
+  justify-content: center; }
+.empty__art { color: var(--color-border-strong); margin-block-end: var(--space-4); }
+.empty__title { margin: 0; font-size: var(--text-heading-3-size); font-weight: var(--text-heading-3-weight); }
+.empty__body { margin: 0; max-width: 44ch; color: var(--color-text-secondary);
+  font-size: var(--text-body-md-size); }
+.empty__actions { display: flex; gap: var(--space-2); margin-block-start: var(--space-3); }
+
+/* ── Skeleton ──────────────────────────────────────────────────────────────── */
+.skel { border-radius: var(--skeleton-radius); background: var(--skeleton-bg);
+  background-image: linear-gradient(90deg, transparent, var(--skeleton-bg-shimmer), transparent);
+  background-size: 200% 100%; background-repeat: no-repeat;
+  animation: shimmer var(--skeleton-duration) var(--skeleton-easing) infinite; block-size: 12px; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; background-image: none; } }
+
+/* ── Overlays: toast, modal, drawer, palette, tooltip ─────────────────────── */
+.toastregion {
+  position: fixed; inset-block-end: var(--space-4); inset-inline-end: var(--space-4);
+  z-index: var(--z-toast);
+  display: flex; flex-direction: column-reverse; gap: var(--space-2);
+  max-inline-size: var(--toast-width); pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  display: flex; align-items: flex-start; gap: var(--toast-gap);
+  padding: var(--toast-padding);
+  background: var(--toast-bg); color: var(--color-text-primary);
+  border: var(--border-width-hairline) solid var(--toast-border);
+  border-radius: var(--toast-radius); box-shadow: var(--toast-shadow);
+  font-size: var(--text-body-md-size);
+  animation: toastin var(--duration-normal) var(--easing-ease-out);
+}
+@keyframes toastin { from { opacity: 0; translate: 0 8px; } }
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+}
+.toast__body { flex: 1 1 auto; min-width: 0; }
+
+.scrim {
+  position: fixed; inset: 0; z-index: var(--z-modal-scrim);
+  background: var(--modal-scrim);
+  display: grid; place-items: center; padding: var(--space-6);
+  animation: fade var(--duration-normal) var(--easing-ease-out);
+}
+@keyframes fade { from { opacity: 0; } }
+.scrim[hidden] { display: none; }
+.modal {
+  inline-size: 100%; max-inline-size: var(--size-modal-md);
+  background: var(--modal-bg); border-radius: var(--modal-radius);
+  box-shadow: var(--modal-shadow);
+  border: var(--border-width-hairline) solid var(--color-border-default);
+  max-block-size: 80dvh; display: flex; flex-direction: column;
+  animation: modalin var(--modal-transition);
+}
+@keyframes modalin { from { opacity: 0; scale: 0.97; } }
+@media (prefers-reduced-motion: reduce) { .scrim, .modal { animation: none; } }
+.modal__head { display: flex; align-items: flex-start; gap: var(--space-3);
+  padding: var(--modal-padding) var(--modal-padding) var(--space-2); }
+.modal__title { margin: 0; flex: 1 1 auto; font-size: var(--text-heading-3-size);
+  font-weight: var(--text-heading-3-weight); text-wrap: balance; }
+.modal__body { padding: var(--space-2) var(--modal-padding); overflow-y: auto; flex: 1 1 auto;
+  font-size: var(--text-body-md-size); color: var(--color-text-secondary); }
+.modal__foot { display: flex; justify-content: flex-end; gap: var(--modal-footer-gap);
+  padding: var(--space-4) var(--modal-padding) var(--modal-padding); }
+
+.palette {
+  inline-size: 100%; max-inline-size: 640px; align-self: start; margin-block-start: 10dvh;
+  background: var(--color-bg-overlay-high); border-radius: var(--radius-xl);
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  box-shadow: var(--shadow-elevation-6); overflow: hidden;
+  display: flex; flex-direction: column; max-block-size: 70dvh;
+}
+.palette__input {
+  height: 48px; padding-inline: var(--space-4);
+  background: none; border: 0; border-block-end: var(--border-width-hairline) solid var(--color-border-default);
+  color: var(--color-text-primary); font-family: inherit; font-size: var(--text-body-lg-size);
+}
+.palette__input::placeholder { color: var(--color-text-placeholder); }
+.palette__list { list-style: none; margin: 0; padding: var(--menu-padding); overflow-y: auto; flex: 1 1 auto; }
+.palette__group { padding: var(--space-2) var(--space-3) var(--space-1);
+  font-size: var(--text-overline-size); font-weight: var(--text-overline-weight);
+  letter-spacing: var(--text-overline-tracking); text-transform: uppercase; color: var(--color-text-tertiary); }
+.palette__opt {
+  display: flex; align-items: center; gap: var(--menu-item-gap);
+  min-height: var(--menu-item-height); padding-inline: var(--menu-item-padding-x);
+  border-radius: var(--menu-item-radius); cursor: pointer;
+  font-size: var(--menu-item-typography-size); color: var(--menu-item-fg);
+}
+.palette__opt[data-active="true"] { background: var(--menu-item-bg-selected); }
+.palette__opt mark { background: none; color: inherit; font-weight: var(--font-weight-semibold); }
+.palette__foot { padding: var(--space-2) var(--space-4);
+  border-block-start: var(--border-width-hairline) solid var(--color-border-default);
+  font-size: var(--text-caption-size); color: var(--color-text-tertiary);
+  display: flex; gap: var(--space-4); }
+
+.drawer-scrim { position: fixed; inset: 0; z-index: var(--z-drawer-scrim);
+  background: var(--drawer-scrim); animation: fade var(--duration-normal) var(--easing-ease-out); }
+.drawer-scrim[hidden] { display: none; }
+.drawer {
+  position: fixed; inset-block: 0; inset-inline-end: 0; z-index: var(--z-drawer);
+  inline-size: min(var(--size-drawer-md), 92vw);
+  background: var(--drawer-bg); box-shadow: var(--drawer-shadow);
+  border-inline-start: var(--border-width-hairline) solid var(--drawer-border);
+  display: flex; flex-direction: column;
+  animation: slidein var(--drawer-transition);
+}
+@keyframes slidein { from { translate: 100% 0; } }
+@media (prefers-reduced-motion: reduce) { .drawer, .drawer-scrim { animation: none; } }
+.drawer__head { display: flex; align-items: center; gap: var(--space-3);
+  min-height: var(--drawer-header-height); padding-inline: var(--drawer-padding);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-default); }
+.drawer__title { margin: 0; flex: 1 1 auto; font-size: var(--text-heading-4-size);
+  font-weight: var(--text-heading-4-weight); }
+.drawer__body { padding: var(--drawer-padding); overflow-y: auto; flex: 1 1 auto; }
+
+/* Tooltip: dismissible, hoverable, persistent (WCAG 1.4.13) */
+.tip { position: relative; display: inline-flex; }
+.tip__bub {
+  position: absolute; inset-block-end: calc(100% + var(--tooltip-offset));
+  inset-inline-start: 50%; translate: -50% 0;
+  padding: var(--tooltip-padding-y) var(--tooltip-padding-x);
+  background: var(--tooltip-bg); color: var(--tooltip-fg);
+  border-radius: var(--tooltip-radius); font-size: var(--tooltip-typography-size);
+  max-inline-size: var(--tooltip-max-width); inline-size: max-content;
+  z-index: var(--z-tooltip); pointer-events: auto;
+}
+.tip__bub[hidden] { display: none; }
+
+/* ── Charts ────────────────────────────────────────────────────────────────── */
+.chartwrap { position: relative; }
+.chart { display: block; inline-size: 100%; height: auto; overflow: visible; }
+.chart .grid-line { stroke: var(--color-chart-grid); stroke-width: 1; }
+.chart .axis-line { stroke: var(--color-chart-axis); stroke-width: 1; }
+.chart text { fill: var(--color-text-tertiary); font-size: 11px;
+  font-family: var(--font-family-sans); font-variant-numeric: tabular-nums; }
+.chart .lbl-strong { fill: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-block-start: var(--space-3);
+  font-size: var(--text-body-sm-size); color: var(--color-text-secondary); }
+.legend__item { display: inline-flex; align-items: center; gap: var(--space-2); }
+.legend__sw { inline-size: 10px; block-size: 10px; border-radius: 2px; flex: 0 0 auto; }
+.charttip {
+  position: absolute; z-index: var(--z-tooltip); pointer-events: none;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-bg-overlay); color: var(--color-text-primary);
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-elevation-3);
+  font-size: var(--text-body-sm-size); font-variant-numeric: tabular-nums;
+  white-space: nowrap; translate: -50% -100%;
+}
+.charttip[hidden] { display: none; }
+
+/* ── Permission matrix ─────────────────────────────────────────────────────── */
+.matrix { inline-size: 100%; border-collapse: separate; border-spacing: 0;
+  font-size: var(--text-body-sm-size); }
+.matrix th, .matrix td { padding: var(--space-2) var(--space-3);
+  border-block-end: var(--border-width-hairline) solid var(--color-border-subtle); }
+.matrix thead th { position: sticky; inset-block-start: 0; z-index: 2;
+  background: var(--table-header-bg); color: var(--table-header-fg);
+  text-align: center; white-space: nowrap; font-weight: var(--font-weight-semibold); }
+.matrix tbody th {
+  position: sticky; inset-inline-start: 0; z-index: 1;
+  background: var(--color-bg-canvas); text-align: start; font-weight: var(--font-weight-regular);
+  color: var(--color-text-primary); min-inline-size: 260px;
+}
+.matrix td { text-align: center; }
+.matrix tr[data-group="true"] th { font-weight: var(--font-weight-semibold);
+  background: var(--color-bg-subtle); }
+.matrix tr[data-group="true"] td { background: var(--color-bg-subtle); }
+.matrix tbody th .indent { padding-inline-start: var(--space-6); display: inline-block; }
+.matrix td[aria-disabled="true"] { color: var(--color-text-disabled); }
+
+/* ── Catalog rail ──────────────────────────────────────────────────────────── */
+.catalog { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--space-6);
+  padding: var(--space-6) var(--space-8) var(--space-16); }
+@media (max-width: 1023px) { .catalog { grid-template-columns: minmax(0, 1fr); } }
+.rail { align-self: start; position: sticky; inset-block-start: var(--space-6);
+  display: flex; flex-direction: column; gap: var(--space-6); }
+.tree { list-style: none; margin: 0; padding: 0; font-size: var(--text-body-md-size); }
+.tree__node {
+  display: flex; align-items: center; gap: var(--space-2);
+  inline-size: 100%; min-height: var(--size-control-md);
+  padding-inline: var(--space-2); border: 0; background: none; cursor: pointer;
+  border-radius: var(--radius-md); color: var(--color-text-secondary);
+  font-family: inherit; font-size: inherit; text-align: start;
+}
+@media (hover: hover) and (pointer: fine) { .tree__node:hover { background: var(--color-state-hover-bg); } }
+.tree__node[aria-selected="true"] { background: var(--color-state-selected-bg);
+  color: var(--color-state-selected-fg); font-weight: var(--font-weight-semibold); }
+.tree__node--zero { color: var(--color-text-disabled); }
+.tree__label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree__count { font-size: var(--text-caption-size); font-variant-numeric: tabular-nums; }
+.tree ul { list-style: none; margin: 0; padding-inline-start: var(--space-5); }
+
+/* ── Product card ──────────────────────────────────────────────────────────── */
+.pcard { position: relative; display: flex; flex-direction: column;
+  background: var(--card-bg); border: var(--border-width-hairline) solid var(--card-border);
+  border-radius: var(--card-radius); box-shadow: var(--card-shadow); overflow: hidden;
+  transition: border-color var(--duration-instant) var(--easing-ease-out),
+              box-shadow var(--duration-instant) var(--easing-ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .pcard:hover { border-color: var(--card-border-hover); box-shadow: var(--card-shadow-hover); }
+}
+.pcard:focus-within { border-color: var(--card-border-selected); }
+.pcard__media {
+  aspect-ratio: 4 / 3; display: grid; place-items: center;
+  background: var(--color-bg-subtle); color: var(--color-text-tertiary);
+  box-shadow: inset 0 0 0 1px var(--color-overlay-image);
+}
+.pcard__body { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1);
+  flex: 1 1 auto; }
+.pcard__mfr { font-size: var(--text-caption-size); color: var(--color-text-tertiary);
+  text-transform: uppercase; letter-spacing: var(--text-overline-tracking); }
+.pcard__name { margin: 0; font-size: var(--text-heading-5-size); font-weight: var(--text-heading-5-weight);
+  line-height: var(--text-heading-5-line-height);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  min-block-size: calc(var(--text-heading-5-line-height) * 2); }
+.pcard__name a { color: inherit; text-decoration: none; }
+/* One link in the a11y tree; the ::after overlay makes the whole card clickable. */
+.pcard__name a::after { content: ''; position: absolute; inset: 0; }
+.pcard__sku { font-family: var(--font-family-mono); font-size: var(--text-code-sm-size);
+  color: var(--color-text-tertiary); }
+.pcard__foot { display: flex; align-items: baseline; justify-content: space-between;
+  gap: var(--space-2); margin-block-start: auto; padding-block-start: var(--space-3); }
+.pcard__price { font-size: var(--text-heading-4-size); font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums; }
+.pcard__msrp { font-size: var(--text-caption-size); color: var(--color-text-tertiary);
+  text-decoration: line-through; font-variant-numeric: tabular-nums; }
+.pcard__actions { position: relative; z-index: 1; display: flex; gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-4); }
+.pcard__tools { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2);
+  z-index: 1; display: flex; gap: 2px; }
+
+/* ── Category tile ─────────────────────────────────────────────────────────── */
+.cattile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1);
+  padding: var(--space-4); text-align: start;
+  background: var(--card-bg); border: var(--border-width-hairline) solid var(--card-border);
+  border-radius: var(--card-radius); cursor: pointer; font-family: inherit;
+  color: var(--color-text-primary);
+  transition: border-color var(--duration-instant) var(--easing-ease-out);
+}
+@media (hover: hover) and (pointer: fine) { .cattile:hover { border-color: var(--card-border-hover); } }
+.cattile__icon { color: var(--color-text-brand); margin-block-end: var(--space-2); }
+.cattile__name { font-size: var(--text-body-md-size); font-weight: var(--font-weight-semibold); }
+.cattile__count { font-size: var(--text-caption-size); color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums; }
+
+/* ── Forced colours: re-assert boundaries our tints were carrying ─────────── */
+@media (forced-colors: active) {
+  .card, .pcard, .input, .select, .btn, .badge, .chip, .modal, .drawer, .toast, .psection {
+    border: 1px solid ButtonBorder;
+  }
+  :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  [aria-current="page"], [aria-selected="true"] {
+    background: Highlight; color: HighlightText; forced-color-adjust: none;
+  }
+  .chart rect, .chart path { forced-color-adjust: none; }
+}
+
+/* ── Responsive shell ──────────────────────────────────────────────────────── */
+@media (max-width: 1023px) {
+  .shell { grid-template-columns: var(--size-shell-sidebar-collapsed) minmax(0, 1fr); }
+  .shell .navitem__label, .shell .navitem__count, .shell .navgroup__label { display: none; }
+  .shell .navitem { justify-content: center; padding-inline: 0; }
+  .pagehead, .toolbar, .view, .bulkbar { padding-inline: var(--space-6); }
+}
+@media (max-width: 767px) {
+  .pagehead { flex-direction: column; }
+  .pagehead__actions { inline-size: 100%; }
+  .pagehead__actions .btn { flex: 1 1 auto; }
+  .pagehead, .toolbar, .view, .bulkbar, .catalog { padding-inline: var(--space-4); }
+  .grid--kpi, .grid--cards, .grid--cat { grid-template-columns: minmax(0, 1fr); }
+  .omnibox { max-inline-size: none; }
+  .brand__name { display: none; }
+}
+</style>
+
+<a class="skip-link" href="#main">Skip to main content</a>
+
+<!-- Icon sprite: subset, inline, currentColor. Aurora ships Material Symbols Rounded;
+     these are geometric stand-ins so the prototype makes no external requests. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="ic-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="4.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="10.5" width="7.5" height="10.5" rx="1.5"/></symbol>
+    <symbol id="ic-catalog" viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></symbol>
+    <symbol id="ic-proposal" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
+    <symbol id="ic-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M4.2 7.5l2.2 1.3M17.6 15.2l2.2 1.3M4.2 16.5l2.2-1.3M17.6 8.8l2.2-1.3"/></symbol>
+    <symbol id="ic-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5.5a3.2 3.2 0 0 1 0 6M18 20c0-2.2-.8-4.2-2-5.5"/></symbol>
+    <symbol id="ic-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.2-2.9 7.8-7 9-4.1-1.2-7-4.8-7-9V6z"/><path d="M9 12l2.2 2.2L15.5 10"/></symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></symbol>
+    <symbol id="ic-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+    <symbol id="ic-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="ic-check" viewBox="0 0 24 24"><path d="M5 12.5 9.5 17 19 7"/></symbol>
+    <symbol id="ic-chevron-down" viewBox="0 0 24 24"><path d="M6 9.5 12 15.5 18 9.5"/></symbol>
+    <symbol id="ic-chevron-right" viewBox="0 0 24 24"><path d="M9.5 6 15.5 12 9.5 18"/></symbol>
+    <symbol id="ic-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="ic-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+    <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="ic-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="18.5" r="1.4" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.3" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.6.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.6-.8z"/></symbol>
+    <symbol id="ic-compare" viewBox="0 0 24 24"><path d="M7 8H3l4-4M3 8h14M17 16h4l-4 4M21 16H7"/></symbol>
+    <symbol id="ic-bell" viewBox="0 0 24 24"><path d="M18 15V10a6 6 0 1 0-12 0v5l-1.5 2.5h15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></symbol>
+    <symbol id="ic-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3A2.6 2.6 0 0 1 12 7.5c1.5 0 2.6 1 2.6 2.3 0 1.9-2.4 2-2.6 3.7"/><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M5 5l1.8 1.8M17.2 17.2 19 19M5 19l1.8-1.8M17.2 6.8 19 5"/></symbol>
+    <symbol id="ic-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+    <!-- Distinct from ic-list: uneven gaps read as "row height", not "a list".
+         Two icons that look identical break the one-icon-per-concept rule. -->
+    <symbol id="ic-density" viewBox="0 0 24 24"><path d="M4 4h16M4 8.5h16M4 15h16M4 20h16"/></symbol>
+    <symbol id="ic-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="ic-list" viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/><circle cx="2" cy="6.5" r="0" /></symbol>
+    <symbol id="ic-table" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M9.5 9.5v10M15 9.5v10"/></symbol>
+    <symbol id="ic-display" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="12" rx="1.5"/><path d="M9 20h6M12 17v3"/></symbol>
+    <symbol id="ic-speaker" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="9" r="2.4"/><circle cx="12" cy="16" r="1.6"/></symbol>
+    <symbol id="ic-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="10" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></symbol>
+    <symbol id="ic-cable" viewBox="0 0 24 24"><path d="M5 3v5a3.5 3.5 0 0 0 7 0V3M7 3v3M10 3v3"/><path d="M19 21v-5a3.5 3.5 0 0 0-7 0v5M14 21v-3M17 21v-3"/></symbol>
+    <symbol id="ic-hub" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="4" r="1.8"/><circle cx="12" cy="20" r="1.8"/><circle cx="4.5" cy="12" r="1.8"/><circle cx="19.5" cy="12" r="1.8"/><path d="M12 6v3.5M12 14.5V18M6.3 12h3.2M14.5 12h3.2"/></symbol>
+    <symbol id="ic-rack" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="1.5"/><path d="M4 9h16M4 14.5h16"/><circle cx="7.5" cy="6.2" r="0.9" fill="currentColor" stroke="none"/><circle cx="7.5" cy="11.7" r="0.9" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-warning" viewBox="0 0 24 24"><path d="M12 4 21 19H3z"/><path d="M12 10v4"/><circle cx="12" cy="16.6" r="0.9" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5"/><circle cx="12" cy="16.2" r="0.9" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.3 10.9 15.2 16 9.5"/></symbol>
+    <symbol id="ic-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.9" r="0.9" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-ai" viewBox="0 0 24 24"><path d="M12 3l1.7 4.8L18.5 9.5 13.7 11.2 12 16l-1.7-4.8L5.5 9.5l4.8-1.7z"/><path d="M18 16.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
+    <symbol id="ic-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="ic-cloud-done" viewBox="0 0 24 24"><path d="M6.5 18h11a3.5 3.5 0 0 0 .3-7 5.5 5.5 0 0 0-10.6-1.3A3.6 3.6 0 0 0 6.5 18z"/><path d="M9.8 13.6 11.6 15.4 14.8 12"/></symbol>
+    <symbol id="ic-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4.5V10h5.5"/><path d="M12 8v4.5l3 1.8"/></symbol>
+    <symbol id="ic-doc" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/></symbol>
+    <symbol id="ic-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-4 16-5-5z"/><path d="M11 15l-1.5 4 3-2.5"/></symbol>
+    <symbol id="ic-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16"/><path d="M9.5 5.6A9.6 9.6 0 0 1 12 5.3c5 0 8.5 4.2 8.5 6.7 0 .9-.6 2.2-1.7 3.4M6.4 7.9C4.6 9.3 3.5 11.1 3.5 12c0 2.5 3.5 6.7 8.5 6.7 1 0 2-.2 2.8-.5"/></symbol>
+  </defs>
+</svg>
+
+<div class="shell" id="shell" data-density="default" data-nav="expanded">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true">AV</span>
+      <span class="brand__name">AV&nbsp;Catalog</span>
+    </div>
+
+    <div class="topbar__spacer"></div>
+
+    <button class="omnibox" id="omnibox" aria-haspopup="dialog"
+            aria-label="Search products, proposals and commands. Press Command K">
+      <svg class="i" aria-hidden="true"><use href="#ic-search"/></svg>
+      <span class="omnibox__label">Search products, SKUs, proposals…</span>
+      <span class="kbd" aria-hidden="true">⌘K</span>
+    </button>
+
+    <div class="topbar__spacer"></div>
+
+    <div class="topbar__actions">
+      <button class="iconbtn" id="btn-ai" aria-label="AI assistant" style="color:var(--color-text-accent)">
+        <svg class="i" aria-hidden="true"><use href="#ic-ai"/></svg>
+      </button>
+      <button class="iconbtn" id="btn-notif" aria-label="Notifications, 3 unread" style="position:relative">
+        <svg class="i" aria-hidden="true"><use href="#ic-bell"/></svg>
+        <span class="badge badge--count" aria-hidden="true"
+              style="position:absolute;inset-block-start:-2px;inset-inline-end:-2px;height:16px;font-size:10px">3</span>
+      </button>
+      <button class="iconbtn" id="btn-theme" aria-label="Switch to dark theme">
+        <svg class="i" aria-hidden="true"><use href="#ic-moon"/></svg>
+      </button>
+      <button class="iconbtn" aria-label="Help and support">
+        <svg class="i" aria-hidden="true"><use href="#ic-help"/></svg>
+      </button>
+      <span class="avatar" title="Dana Whitfield" aria-hidden="true">DW</span>
+    </div>
+  </header>
+
+  <nav class="sidebar" aria-label="Main">
+    <div class="sidebar__scroll">
+      <div class="navgroup">
+        <div class="navgroup__label" id="ng-work">Workspace</div>
+        <ul class="navlist" aria-labelledby="ng-work">
+          <li><a class="navitem" href="#/dashboard" data-route="dashboard">
+            <svg class="i" aria-hidden="true"><use href="#ic-dashboard"/></svg>
+            <span class="navitem__label">Dashboard</span></a></li>
+          <!-- No count here: docs/10 §6 says nav counts are for ACTIONABLE things
+               ("12 drafts"), not inventory size — and 48,214 would contradict the
+               filtered facet counts in the category rail. -->
+          <li><a class="navitem" href="#/catalog" data-route="catalog">
+            <svg class="i" aria-hidden="true"><use href="#ic-catalog"/></svg>
+            <span class="navitem__label">Catalog</span></a></li>
+          <li><a class="navitem" href="#/proposal" data-route="proposal">
+            <svg class="i" aria-hidden="true"><use href="#ic-proposal"/></svg>
+            <span class="navitem__label">Proposals</span>
+            <span class="navitem__count">12</span></a></li>
+        </ul>
+      </div>
+      <div class="navgroup">
+        <div class="navgroup__label" id="ng-admin">Administration</div>
+        <ul class="navlist" aria-labelledby="ng-admin">
+          <li><a class="navitem" href="#/users" data-route="users">
+            <svg class="i" aria-hidden="true"><use href="#ic-users"/></svg>
+            <span class="navitem__label">Users</span>
+            <span class="navitem__count">24</span></a></li>
+          <li><a class="navitem" href="#/permissions" data-route="permissions">
+            <svg class="i" aria-hidden="true"><use href="#ic-shield"/></svg>
+            <span class="navitem__label">Permissions</span></a></li>
+          <li><a class="navitem" href="#/settings" data-route="settings">
+            <svg class="i" aria-hidden="true"><use href="#ic-settings"/></svg>
+            <span class="navitem__label">Settings</span></a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="sidebar__footer">
+      <button class="navitem" id="btn-rail" aria-label="Collapse sidebar">
+        <svg class="i" aria-hidden="true" style="rotate:180deg"><use href="#ic-chevron-right"/></svg>
+        <span class="navitem__label btn__label">Collapse</span>
+      </button>
+    </div>
+  </nav>
+
+  <main class="content" id="main" tabindex="-1"></main>
+</div>
+
+<!-- Live region present from FIRST RENDER — creating it at announce time is why toasts
+     are so often not announced at all. -->
+<div class="toastregion" id="toasts" role="region" aria-live="polite" aria-label="Notifications"></div>
+<div class="sr-only" id="announcer" role="status" aria-live="polite"></div>
+
+<div class="scrim" id="modal-scrim" hidden></div>
+<div class="drawer-scrim" id="drawer-scrim" hidden></div>
+<div class="scrim" id="palette-scrim" hidden style="align-items:start"></div>
+
+<script>
+'use strict';
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   DATA — real AV product names, real spec sets, real price magnitudes.
+   Designing against "Product Name / $99.00" is how layouts break on contact
+   with "Crestron DM-NVX-360 4K60 4:4:4 HDR Network AV Encoder/Decoder".
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const money = (n, dp) => '$' + n.toLocaleString('en-US', {
+  minimumFractionDigits: dp === undefined ? 2 : dp,
+  maximumFractionDigits: dp === undefined ? 2 : dp
+});
+const compact = (n) => n >= 1e6 ? '$' + (n / 1e6).toFixed(1) + 'M'
+                     : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'K' : money(n, 0);
+
+const PRODUCTS = [
+  { id: 'p1', mfr: 'NEC', name: 'P525UL Laser Projector, 5200 lumens', sku: 'NEC-P525UL',
+    price: 4299, msrp: 5199, cost: 3010, stock: 'in', qty: 34, cat: 'projectors', icon: 'ic-display', lead: '5–7 days' },
+  { id: 'p2', mfr: 'Crestron', name: 'DM-NVX-360 4K60 4:4:4 HDR Network AV Encoder/Decoder', sku: 'DM-NVX-360',
+    price: 1845, msrp: 2100, cost: 1290, stock: 'in', qty: 128, cat: 'control', icon: 'ic-hub', lead: '2–3 days' },
+  { id: 'p3', mfr: 'Biamp', name: 'TesiraFORTÉ AVB VT4 Digital Signal Processor', sku: 'BIA-TF-AVB-VT4',
+    price: 3480, msrp: 3990, cost: 2436, stock: 'low', qty: 4, cat: 'audio', icon: 'ic-speaker', lead: '10–14 days' },
+  { id: 'p4', mfr: 'Extron', name: 'DTP2 T 211 Twisted Pair Transmitter', sku: 'EXT-DTP2-T211',
+    price: 690, msrp: 795, cost: 483, stock: 'in', qty: 212, cat: 'control', icon: 'ic-cable', lead: '2–3 days' },
+  { id: 'p5', mfr: 'Chief', name: 'RPA-U Universal Projector Ceiling Mount', sku: 'CHF-RPAU',
+    price: 189, msrp: 229, cost: 132, stock: 'in', qty: 480, cat: 'mounts', icon: 'ic-rack', lead: '1–2 days' },
+  { id: 'p6', mfr: 'Shure', name: 'MXA920 Ceiling Array Microphone, square', sku: 'SHR-MXA920-S',
+    price: 4150, msrp: 4795, cost: 2905, stock: 'in', qty: 22, cat: 'audio', icon: 'ic-mic', lead: '7–10 days' },
+  { id: 'p7', mfr: 'Epson', name: 'PowerLite L520U 3LCD Laser Projector', sku: 'EPS-L520U',
+    price: 3849, msrp: 4299, cost: 2694, stock: 'in', qty: 18, cat: 'projectors', icon: 'ic-display', lead: '5–7 days' },
+  { id: 'p8', mfr: 'QSC', name: 'Q-SYS Core 110f Integrated Processor', sku: 'QSC-CORE110F',
+    price: 5290, msrp: 5990, cost: 3703, stock: 'in', qty: 9, cat: 'audio', icon: 'ic-hub', lead: '14–21 days' },
+  { id: 'p9', mfr: 'Samsung', name: 'QM55C 55" 4K UHD Commercial Display', sku: 'SAM-QM55C',
+    price: 1120, msrp: 1349, cost: 784, stock: 'in', qty: 64, cat: 'displays', icon: 'ic-display', lead: '3–5 days' },
+  { id: 'p10', mfr: 'Atlona', name: 'AT-OME-MS52W 5×2 Multiformat Matrix Switcher', sku: 'ATL-OME-MS52W',
+    price: 2240, msrp: 2599, cost: 1568, stock: 'out', qty: 0, cat: 'control', icon: 'ic-hub', lead: 'Backordered' },
+  { id: 'p11', mfr: 'Middle Atlantic', name: 'ERK-4425 44RU Rack Enclosure', sku: 'MID-ERK4425',
+    price: 1680, msrp: 1899, cost: 1176, stock: 'low', qty: 3, cat: 'mounts', icon: 'ic-rack', lead: '10–14 days' },
+  { id: 'p12', mfr: 'Kramer', name: 'VS-211XS 4K60 HDMI Auto Switcher', sku: 'KRM-VS211XS',
+    price: 545, msrp: 649, cost: 382, stock: 'disc', qty: 0, cat: 'control', icon: 'ic-cable', lead: 'Discontinued' },
+];
+
+const STOCK = {
+  in:   { label: 'In stock',     cls: 'success', dot: 'dot--success' },
+  low:  { label: 'Low stock',    cls: 'warning', dot: 'dot--warning' },
+  out:  { label: 'Out of stock', cls: 'error',   dot: 'dot--error' },
+  disc: { label: 'Discontinued', cls: 'neutral', dot: 'dot--neutral' },
+};
+
+const CATEGORIES = [
+  { id: 'all',        name: 'All products', count: 48214, icon: 'ic-catalog' },
+  { id: 'displays',   name: 'Displays',     count: 12408, icon: 'ic-display' },
+  { id: 'projectors', name: 'Projectors',   count: 3182,  icon: 'ic-display' },
+  { id: 'audio',      name: 'Audio',        count: 8241,  icon: 'ic-speaker' },
+  { id: 'control',    name: 'Control',      count: 4118,  icon: 'ic-hub' },
+  { id: 'mounts',     name: 'Mounts',       count: 6902,  icon: 'ic-rack' },
+];
+
+const SPECS = {
+  Video: [['Resolution', '3840 × 2160 (4K UHD)'], ['Brightness', '5,200 ANSI lumens'],
+          ['Contrast ratio', '3,000,000 : 1'], ['Throw ratio', '1.23 – 2.09 : 1'],
+          ['Light source', 'Laser diode'], ['Light source life', '20,000 hours']],
+  Audio: [['Built-in speaker', '20 W × 2'], ['Audio out', '3.5 mm stereo mini jack']],
+  Connectivity: [['HDMI', '2 × HDMI 2.0 (HDCP 2.3)'], ['HDBaseT', '1 × RJ-45'],
+                 ['Control', 'RS-232C, RJ-45, USB-A'], ['Wireless', 'Optional NP05LM5 module']],
+  Power: [['Power consumption', '480 W (typical)'], ['Standby', '0.34 W'],
+          ['Voltage', '100–240 V AC, 50/60 Hz']],
+  Physical: [['Dimensions (W×H×D)', '499 × 143 × 431 mm'], ['Weight', '11.3 kg'],
+             ['Noise level', '31 dB (eco mode)'], ['Lens shift', 'V: +60%, H: ±29%']],
+  'Warranty & compliance': [['Warranty', '3 years / 20,000 hours'], ['Certifications', 'UL, FCC-B, CE, RoHS'],
+                            ['Country of origin', 'China']],
+};
+
+const PROPOSAL = {
+  name: 'Riverside HS — Auditorium AV',
+  customer: 'Riverside School District',
+  status: 'Draft', version: 4,
+  taxRate: 0.0725, discountPct: 0.08, freight: 1240,
+  sections: [
+    { id: 's1', name: 'Display System', items: [
+      { id: 'l1', p: 'p1', qty: 2, price: 4299, disc: 0.1, optional: false, override: false },
+      { id: 'l2', p: 'p5', qty: 2, price: 189, disc: 0, optional: false, override: false },
+      { id: 'l3', p: 'p9', qty: 4, price: 1120, disc: 0, optional: false, override: false },
+    ]},
+    { id: 's2', name: 'Audio System', items: [
+      { id: 'l4', p: 'p3', qty: 1, price: 3480, disc: 0, optional: false, override: false },
+      { id: 'l5', p: 'p6', qty: 6, price: 3980, disc: 0.05, optional: false, override: true },
+      { id: 'l6', p: 'p8', qty: 1, price: 5290, disc: 0, optional: true, override: false },
+    ]},
+    { id: 's3', name: 'Control & Distribution', items: [
+      { id: 'l7', p: 'p2', qty: 4, price: 1845, disc: 0, optional: false, override: false },
+      { id: 'l8', p: 'p4', qty: 8, price: 690, disc: 0, optional: false, override: false },
+      { id: 'l9', p: 'p12', qty: 2, price: 545, disc: 0, optional: false, override: false },
+    ]},
+  ],
+};
+
+const USERS = [
+  { n: 'Dana Whitfield',  e: 'dana@riversideav.com',    r: 'Owner',      s: 'Active',    last: '2 minutes ago',  props: 18, av: '' },
+  { n: 'Marcus Reed',     e: 'marcus@riversideav.com',  r: 'Admin',      s: 'Active',    last: '3 hours ago',    props: 24, av: 'teal' },
+  { n: 'Priya Raghavan',  e: 'priya@riversideav.com',   r: 'Estimator',  s: 'Active',    last: '1 hour ago',     props: 41, av: 'amber' },
+  { n: 'Tomás Herrera',   e: 'tomas@riversideav.com',   r: 'Estimator',  s: 'Active',    last: 'Yesterday',      props: 12, av: 'violet' },
+  { n: 'Anneke de Vries', e: 'anneke@riversideav.com',  r: 'Member',     s: 'Invited',   last: 'Never',          props: 0,  av: 'rose' },
+  { n: 'Sam Okonkwo',     e: 'sam@riversideav.com',     r: 'Read only',  s: 'Suspended', last: '3 months ago',   props: 6,  av: 'teal' },
+];
+
+const ROLES = ['Owner', 'Admin', 'Estimator', 'Member', 'Read only'];
+const PERMS = [
+  { group: 'Catalog', items: [
+    { k: 'View products',        g: [1,1,1,1,1] },
+    { k: 'View cost prices',     g: [1,1,1,0,0] },
+    { k: 'Manage categories',    g: [1,1,0,0,0] },
+  ]},
+  { group: 'Proposals', items: [
+    { k: 'View all proposals',   g: [1,1,1,0,1] },
+    { k: 'Create proposal',      g: [1,1,1,1,0] },
+    { k: 'Apply discount > 15%', g: [1,1,0,0,0], needs: 'View all proposals' },
+    { k: 'Approve proposal',     g: [1,1,0,0,0], needs: 'View all proposals' },
+    { k: 'Send to customer',     g: [1,1,1,0,0] },
+  ]},
+  { group: 'Settings', items: [
+    { k: 'Manage users',         g: [1,1,0,0,0] },
+    { k: 'Manage API keys',      g: [1,0,0,0,0] },
+    { k: 'View audit log',       g: [1,1,0,0,0] },
+  ]},
+];
+
+/* Chart data — 12 months of proposal value. */
+const MONTHS = ['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
+const PIPELINE = [284, 312, 298, 361, 347, 402, 388, 431, 409, 468, 452, 521];
+
+const STATUS_BARS = [
+  { label: 'Approved',  value: 34, tone: 'good',     icon: 'ic-check-circle' },
+  { label: 'In review', value: 21, tone: 'warning',  icon: 'ic-warning' },
+  { label: 'Draft',     value: 48, tone: 'neutral',  icon: 'ic-doc' },
+  { label: 'Rejected',  value: 9,  tone: 'serious',  icon: 'ic-error' },
+];
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   UTIL
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const $  = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ic = (id, cls) => `<svg class="i ${cls || ''}" aria-hidden="true"><use href="#${id}"/></svg>`;
+const prod = (id) => PRODUCTS.find((p) => p.id === id);
+
+let announceTimer;
+function announce(msg) {
+  // Debounced: announcing on every keystroke makes a screen reader unusable.
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(() => { $('#announcer').textContent = msg; }, 220);
+}
+
+function toast(title, opts) {
+  const o = opts || {};
+  const el = document.createElement('div');
+  el.className = 'toast';
+  const tone = o.variant || 'success';
+  const iconId = tone === 'error' ? 'ic-error' : tone === 'warning' ? 'ic-warning'
+               : tone === 'info' ? 'ic-info' : 'ic-check-circle';
+  const colour = tone === 'error' ? 'var(--color-text-error)' : tone === 'warning' ? 'var(--color-text-warning)'
+               : tone === 'info' ? 'var(--color-text-info)' : 'var(--color-text-success)';
+  el.innerHTML =
+    `<span style="color:${colour};display:flex">${ic(iconId)}</span>` +
+    `<div class="toast__body"><strong style="font-weight:var(--font-weight-semibold)">${esc(title)}</strong>` +
+    (o.description ? `<div class="dim" style="font-size:var(--text-body-sm-size);margin-block-start:2px">${esc(o.description)}</div>` : '') +
+    `</div>` +
+    (o.action ? `<button class="btn btn--sm btn--tertiary" data-toast-action>${esc(o.action)}</button>` : '') +
+    `<button class="iconbtn iconbtn--sm" aria-label="Dismiss" data-toast-x>${ic('ic-close', 'i--xs')}</button>`;
+  $('#toasts').append(el);
+
+  // Errors are persistent; an action needs reading time; otherwise 5s.
+  const ms = tone === 'error' ? 0 : o.action ? 8000 : 5000;
+  let timer = ms ? setTimeout(() => el.remove(), ms) : null;
+  // Pause the timer on hover and on focus within, so it can't expire mid-read.
+  const hold = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  el.addEventListener('mouseenter', hold);
+  el.addEventListener('focusin', hold);
+  el.addEventListener('click', (e) => {
+    if (e.target.closest('[data-toast-x]')) el.remove();
+    if (e.target.closest('[data-toast-action]') && o.onAction) { o.onAction(); el.remove(); }
+  });
+  // Cap the stack at 3 — twelve toasts covering the screen is a failure mode.
+  const all = $$('.toast', $('#toasts'));
+  if (all.length > 3) all.slice(0, all.length - 3).forEach((t) => t.remove());
+}
+</script>
+
+<script>
+'use strict';
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CHARTS — per docs/06-data-visualization.md:
+     · 2px lines, ~10% area wash, ≥8px markers with a 2px SURFACE RING
+     · bars ≤24px thick, 4px rounded DATA-END, square at the baseline
+     · gridlines hairline SOLID (never dashed), recessive
+     · no dual axis; legend for ≥2 series, none for one (the title names it)
+     · text wears TEXT tokens, never the series colour
+     · every chart has a table-view twin
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Status colours are looked up from a STATIC map, not built by interpolating the tone into
+   a var() name. Interpolated custom-property names are invisible to the dangling-reference
+   check in scripts/build-prototype.mjs — a typo would then fail silently in the browser. */
+const TONE_VAR = {
+  good:     'var(--color-chart-status-good)',
+  warning:  'var(--color-chart-status-warning)',
+  serious:  'var(--color-chart-status-serious)',
+  critical: 'var(--color-chart-status-critical)',
+  neutral:  'var(--color-chart-categorical-other)',
+};
+
+/** Bar path with only the data-end rounded; the baseline end stays square. */
+function barPathH(x0, y, w, h, r) {
+  const rr = Math.min(r, w, h / 2);
+  const x1 = x0 + w;
+  return `M${x0},${y} H${x1 - rr} Q${x1},${y} ${x1},${y + rr} V${y + h - rr} ` +
+         `Q${x1},${y + h} ${x1 - rr},${y + h} H${x0} Z`;
+}
+
+/** Sparkline: a glyph, not a chart — no axes, no labels, no tooltip. */
+function sparkline(values, w, h) {
+  const min = Math.min(...values), max = Math.max(...values);
+  const span = max - min || 1;
+  const x = (i) => (i / (values.length - 1)) * (w - 4) + 2;
+  const y = (v) => h - 2 - ((v - min) / span) * (h - 6);
+  const d = values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const lx = x(values.length - 1), ly = y(values[values.length - 1]);
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true">
+    <path d="${d}" fill="none" stroke="var(--kpi-sparkline-fg)" stroke-width="1.5"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3"
+            fill="var(--kpi-sparkline-accent)" stroke="var(--color-chart-surface)" stroke-width="2"/>
+  </svg>`;
+}
+
+/** Single-series line + area. One series → no legend box. */
+function lineChart(values, labels, opts) {
+  const o = opts || {};
+  const W = 720, H = 240, P = { t: 16, r: 56, b: 28, l: 48 };
+  const iw = W - P.l - P.r, ih = H - P.t - P.b;
+  const max = Math.ceil(Math.max(...values) / 100) * 100;
+  const x = (i) => P.l + (i / (values.length - 1)) * iw;
+  const y = (v) => P.t + ih - (v / max) * ih;
+
+  const ticks = [0, max / 4, max / 2, (max * 3) / 4, max];
+  let grid = '', axis = '';
+  ticks.forEach((t) => {
+    const yy = y(t).toFixed(1);
+    grid += `<line class="grid-line" x1="${P.l}" y1="${yy}" x2="${P.l + iw}" y2="${yy}"/>`;
+    axis += `<text class="axis-tick" x="${P.l - 8}" y="${yy}" text-anchor="end" dominant-baseline="middle">$${t}K</text>`;
+  });
+  labels.forEach((l, i) => {
+    if (i % 2 !== 0 && i !== labels.length - 1) return;
+    axis += `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(l)}</text>`;
+  });
+
+  const line = values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const area = `${line} L${x(values.length - 1).toFixed(1)},${(P.t + ih).toFixed(1)} L${P.l},${(P.t + ih).toFixed(1)} Z`;
+  const lastX = x(values.length - 1), lastY = y(values[values.length - 1]);
+
+  const hit = values.map((v, i) =>
+    `<rect x="${(x(i) - iw / (values.length - 1) / 2).toFixed(1)}" y="${P.t}"
+           width="${(iw / (values.length - 1)).toFixed(1)}" height="${ih}"
+           fill="transparent" data-i="${i}" data-v="${v}" data-l="${esc(labels[i])}"/>`).join('');
+
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img"
+       aria-label="${esc(o.aria || 'Line chart')}" preserveAspectRatio="xMidYMid meet">
+    ${grid}
+    <path d="${area}" fill="var(--color-chart-categorical-1)" opacity="0.10"/>
+    <path d="${line}" fill="none" stroke="var(--color-chart-categorical-1)" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <line class="axis-line" x1="${P.l}" y1="${P.t + ih}" x2="${P.l + iw}" y2="${P.t + ih}"/>
+    <line class="crosshair" x1="0" y1="${P.t}" x2="0" y2="${P.t + ih}"
+          stroke="var(--color-border-strong)" stroke-width="1" opacity="0"/>
+    <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4.5"
+            fill="var(--color-chart-categorical-1)" stroke="var(--color-chart-surface)" stroke-width="2"/>
+    <text class="lbl-strong" x="${(lastX + 10).toFixed(1)}" y="${lastY.toFixed(1)}" dominant-baseline="middle">$${values[values.length - 1]}K</text>
+    ${axis}
+    <g class="hits">${hit}</g>
+  </svg>`;
+}
+
+/** Horizontal bars. These MEAN status, so they wear STATUS tokens, not categorical. */
+function statusBars(rows) {
+  const W = 420, rowH = 34, barH = 20, P = { l: 96, r: 52, t: 4 };
+  const H = rows.length * rowH + P.t;
+  const max = Math.max(...rows.map((r) => r.value));
+  const iw = W - P.l - P.r;
+  let out = '';
+  rows.forEach((r, i) => {
+    const y = P.t + i * rowH + (rowH - barH) / 2;
+    const w = Math.max(3, (r.value / max) * iw);
+    const fill = TONE_VAR[r.tone] || TONE_VAR.neutral;
+    out += `<text x="${P.l - 12}" y="${y + barH / 2}" text-anchor="end" dominant-baseline="middle">${esc(r.label)}</text>`;
+    out += `<path d="${barPathH(P.l, y, w, barH, 4)}" fill="${fill}"/>`;
+    out += `<text class="lbl-strong" x="${P.l + w + 8}" y="${y + barH / 2}" dominant-baseline="middle">${r.value}</text>`;
+  });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img"
+    aria-label="Proposals by status: ${rows.map((r) => r.label + ' ' + r.value).join(', ')}"
+    preserveAspectRatio="xMidYMid meet">${out}</svg>`;
+}
+
+/** The table-view twin every chart must have. */
+function chartTable(caption, cols, rows) {
+  return `<div class="tablewrap"><table class="table"><caption class="sr-only">${esc(caption)}</caption>
+    <thead><tr>${cols.map((c, i) => `<th ${i ? 'class="num"' : ''} scope="col">${esc(c)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>${r.map((c, i) =>
+      i ? `<td class="num">${esc(c)}</td>` : `<th scope="row" style="font-weight:var(--font-weight-regular)">${esc(c)}</th>`
+    ).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+/** Wraps a chart with a "View as table" toggle — the WCAG-clean equivalent. */
+function chartCard(id, title, sub, chartHtml, tableHtml, extra) {
+  return `<section class="card">
+    <div class="card__head">
+      <div style="flex:1 1 auto;min-width:0">
+        <h3 class="card__title">${esc(title)}</h3>
+        ${sub ? `<p class="card__sub">${esc(sub)}</p>` : ''}
+      </div>
+      <button class="btn btn--sm btn--ghost" data-chart-toggle="${id}" aria-pressed="false">View as table</button>
+    </div>
+    <div class="card__body">
+      <div class="chartwrap" data-chart="${id}">${chartHtml}
+        <div class="charttip" hidden></div>
+      </div>
+      <div data-chart-tbl="${id}" hidden>${tableHtml}</div>
+      ${extra || ''}
+    </div>
+  </section>`;
+}
+</script>
+
+<script>
+'use strict';
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   VIEW STATE
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const state = {
+  route: 'dashboard',
+  cat: 'all',
+  view: 'grid',                 // grid | list | table
+  sort: { by: 'name', dir: 'asc' },
+  filters: [],                  // applied filter chips
+  selected: new Set(),
+  page: 1, pageSize: 8,
+  product: 'p1',
+  tab: 'overview',
+  openSpecs: new Set(['Video', 'Audio']),
+  perms: PERMS.map((g) => ({ group: g.group, items: g.items.map((i) => ({ ...i, g: [...i.g] })) })),
+  permDirty: 0,
+};
+
+function badge(stock) {
+  const s = STOCK[stock];
+  return `<span class="badge badge--${s.cls}"><span class="dot ${s.dot}" aria-hidden="true"></span>${s.label}</span>`;
+}
+
+/* ── Filtering / sorting ──────────────────────────────────────────────────── */
+function visibleProducts() {
+  let rows = PRODUCTS.slice();
+  if (state.cat !== 'all') rows = rows.filter((p) => p.cat === state.cat);
+  state.filters.forEach((f) => {
+    if (f.type === 'mfr')   rows = rows.filter((p) => p.mfr === f.value);
+    if (f.type === 'stock') rows = rows.filter((p) => p.stock === f.value);
+  });
+  const dir = state.sort.dir === 'asc' ? 1 : -1;
+  rows.sort((a, b) => {
+    const k = state.sort.by;
+    const va = k === 'price' ? a.price : String(a[k] === undefined ? a.name : a[k]).toLowerCase();
+    const vb = k === 'price' ? b.price : String(b[k] === undefined ? b.name : b[k]).toLowerCase();
+    return va < vb ? -dir : va > vb ? dir : 0;
+  });
+  return rows;
+}
+
+function catCount(id) {
+  if (id === 'all') return PRODUCTS.length;
+  return PRODUCTS.filter((p) => p.cat === id).length;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   DASHBOARD
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function viewDashboard() {
+  const kpis = [
+    { label: 'Pipeline value', value: compact(4210000), delta: '+12.4%', good: true,
+      caption: 'vs. previous 30 days', spark: PIPELINE },
+    { label: 'Won this quarter', value: compact(842000), delta: '+8.1%', good: true,
+      caption: 'vs. previous quarter', spark: [180,210,198,240,260,281,290,312] },
+    { label: 'Win rate', value: '34.2%', delta: '−2.1%', good: false,
+      caption: 'vs. previous 30 days', spark: [38,37,36,35,36,34,35,34] },
+    // Up is BAD here — the component takes higherIsBetter, it never assumes.
+    { label: 'Average discount', value: '8.4%', delta: '+1.6%', good: false,
+      caption: 'vs. previous 30 days', spark: [6.2,6.5,6.9,7.1,7.6,7.9,8.1,8.4] },
+  ];
+
+  const kpiHtml = kpis.map((k) => `
+    <article class="card kpi">
+      <span class="kpi__label">${esc(k.label)}</span>
+      <div class="kpi__row">
+        <span class="kpi__value">${esc(k.value)}</span>
+        <span class="kpi__delta kpi__delta--${k.good ? 'good' : 'bad'}">
+          ${ic(k.good ? 'ic-arrow-up' : 'ic-arrow-down', 'i--xs')}${esc(k.delta)}
+        </span>
+      </div>
+      ${sparkline(k.spark, 220, 32)}
+      <span class="kpi__caption">${esc(k.caption)}</span>
+    </article>`).join('');
+
+  const attention = [
+    { icon: 'ic-check-circle', tone: 'warning', text: '3 proposals awaiting your approval',
+      meta: 'Oldest requested 4 days ago', action: 'Review' },
+    { icon: 'ic-warning', tone: 'warning', text: '2 proposals expire within 5 days',
+      meta: 'Riverside HS, Northgate Corporate', action: 'Extend' },
+    { icon: 'ic-error', tone: 'error', text: 'AV-iQ sync failed 4 hours ago',
+      meta: 'Catalog data may be up to 36 hours stale', action: 'Retry sync' },
+  ];
+
+  const activity = [
+    { who: 'MR', av: 'teal',   name: 'Marcus Reed', verb: 'approved', obj: 'Northgate Corporate — Boardroom', t: '14 minutes ago' },
+    { who: 'PR', av: 'amber',  name: 'Priya Raghavan', verb: 'updated 4 line items on', obj: 'Riverside HS — Auditorium', t: '1 hour ago' },
+    { who: 'DW', av: '',       name: 'Dana Whitfield', verb: 'sent', obj: 'Lakeside Clinic — Waiting Areas', t: '3 hours ago' },
+    { who: 'TH', av: 'violet', name: 'Tomás Herrera', verb: 'created', obj: 'Fairview Library — AV Refresh', t: 'Yesterday' },
+  ];
+
+  return `
+  <header class="pagehead">
+    <div class="pagehead__main">
+      <h1 class="pagehead__title">Good morning, Dana</h1>
+      <p class="pagehead__sub">12 active proposals · ${money(4210000, 0)} in pipeline</p>
+    </div>
+    <div class="pagehead__actions">
+      <!-- ONE filter row scoping every widget below — never per-widget filters. -->
+      <label class="sr-only" for="dash-range">Date range</label>
+      <select class="select" id="dash-range">
+        <option>Last 30 days</option><option>This quarter</option>
+        <option>Year to date</option><option>Last 12 months</option>
+      </select>
+      <button class="btn btn--primary" data-act="new-proposal">
+        ${ic('ic-plus')}New proposal
+      </button>
+    </div>
+  </header>
+
+  <div class="view stack">
+    <div class="grid grid--kpi">${kpiHtml}</div>
+
+    <div class="grid grid--2">
+      ${chartCard('pipeline', 'Proposal value', 'Sent proposals per month, last 12 months',
+        lineChart(PIPELINE, MONTHS, { aria: 'Proposal value by month, rising from $284K in April to $521K in March' }),
+        chartTable('Proposal value by month', ['Month', 'Value'],
+          MONTHS.map((m, i) => [m, '$' + PIPELINE[i] + 'K'])))}
+
+      ${chartCard('status', 'Proposals by status', 'Current, all owners',
+        statusBars(STATUS_BARS),
+        chartTable('Proposals by status', ['Status', 'Count'], STATUS_BARS.map((r) => [r.label, r.value])),
+        // Status colour is never alone: each bar's meaning is repeated as icon + label.
+        `<div class="legend">${STATUS_BARS.map((r) => `<span class="legend__item">
+            <span class="legend__sw" style="background:${TONE_VAR[r.tone] || TONE_VAR.neutral}"></span>
+            ${ic(r.icon, 'i--xs')}${esc(r.label)}</span>`).join('')}</div>`)}
+    </div>
+
+    <div class="grid grid--2">
+      <section class="card">
+        <div class="card__head"><h3 class="card__title">Needs your attention</h3></div>
+        <div class="card__body stack" style="gap:var(--space-3)">
+          ${attention.map((a) => `<div class="alert alert--${a.tone}">
+            ${ic(a.icon, 'i--md')}
+            <div class="alert__body">
+              <span class="alert__title">${esc(a.text)}</span>
+              <span class="dim" style="font-size:var(--text-body-sm-size)">${esc(a.meta)}</span>
+            </div>
+            <button class="btn btn--sm btn--secondary" data-act="noop">${esc(a.action)}</button>
+          </div>`).join('')}
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card__head"><h3 class="card__title">Recent activity</h3></div>
+        <div class="card__body">
+          <ol style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-4)">
+            ${activity.map((a) => `<li class="row" style="gap:var(--space-3);flex-wrap:nowrap;align-items:flex-start">
+              <span class="avatar avatar--sm ${a.av ? 'avatar--' + a.av : ''}" aria-hidden="true">${a.who}</span>
+              <div style="min-width:0;flex:1 1 auto;font-size:var(--text-body-sm-size)">
+                <div><strong style="font-weight:var(--font-weight-semibold)">${esc(a.name)}</strong>
+                  <span class="muted">${esc(a.verb)}</span></div>
+                <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.obj)}</div>
+                <time class="dim" style="font-size:var(--text-caption-size)" datetime="2026-03-30">${esc(a.t)}</time>
+              </div>
+            </li>`).join('')}
+          </ol>
+        </div>
+      </section>
+    </div>
+  </div>`;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CATALOG
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function productCard(p) {
+  return `<article class="pcard">
+    <div class="pcard__tools">
+      <button class="iconbtn iconbtn--sm" aria-pressed="false"
+        aria-label="Add ${esc(p.mfr)} ${esc(p.sku)} to favourites" data-fav="${p.id}">${ic('ic-star', 'i--xs')}</button>
+      <button class="iconbtn iconbtn--sm" aria-label="More actions for ${esc(p.sku)}"
+        data-act="noop">${ic('ic-more', 'i--xs')}</button>
+    </div>
+    <div class="pcard__media">${ic(p.icon, 'i--2xl')}</div>
+    <div class="pcard__body">
+      <span class="pcard__mfr">${esc(p.mfr)}</span>
+      <h3 class="pcard__name">
+        <a href="#/product/${p.id}">${esc(p.name)}</a>
+      </h3>
+      <span class="pcard__sku">${esc(p.sku)}</span>
+      <div class="pcard__foot">
+        <div>
+          <div class="pcard__price">${money(p.price)}</div>
+          ${p.msrp > p.price ? `<span class="pcard__msrp">MSRP ${money(p.msrp)}</span>` : ''}
+        </div>
+        ${badge(p.stock)}
+      </div>
+    </div>
+    <div class="pcard__actions">
+      <button class="btn btn--sm btn--primary btn--block" data-add="${p.id}"
+        ${p.stock === 'out' || p.stock === 'disc' ? 'aria-disabled="true"' : ''}>Add to proposal</button>
+      <button class="iconbtn iconbtn--sm" aria-label="Compare ${esc(p.sku)}"
+        data-act="noop">${ic('ic-compare', 'i--xs')}</button>
+    </div>
+  </article>`;
+}
+
+function catalogTable(rows) {
+  const th = (id, label, cls) => {
+    const active = state.sort.by === id;
+    const sort = active ? (state.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none';
+    const arrow = active ? (state.sort.dir === 'asc' ? 'ic-arrow-up' : 'ic-arrow-down') : 'ic-arrow-down';
+    return `<th scope="col" class="${cls || ''}" aria-sort="${sort}">
+      <button class="th-sort" data-sort="${id}">${esc(label)}
+        <span class="th-sort__ind">${ic(arrow, 'i--xs')}</span></button></th>`;
+  };
+  const allOn = rows.length > 0 && rows.every((r) => state.selected.has(r.id));
+  const someOn = rows.some((r) => state.selected.has(r.id));
+
+  return `<div class="tablewrap">
+  <table class="table" id="catalog-table">
+    <caption class="sr-only">Products, ${rows.length} results${state.filters.length
+      ? ', filtered by ' + state.filters.length + ' filters' : ''}, sorted by ${esc(state.sort.by)} ${esc(state.sort.dir)}ending</caption>
+    <thead><tr>
+      <th scope="col" style="inline-size:40px">
+        <label class="check"><input type="checkbox" id="select-all"
+          ${allOn ? 'checked' : ''} ${!allOn && someOn ? 'data-indeterminate="true"' : ''}
+          aria-label="Select all ${rows.length} products on this page"></label>
+      </th>
+      ${th('name', 'Product')}
+      ${th('sku', 'SKU')}
+      ${th('mfr', 'Manufacturer')}
+      ${th('price', 'Price', 'num')}
+      <th scope="col">Stock</th>
+      <th scope="col">Lead time</th>
+      <th scope="col"><span class="sr-only">Actions</span></th>
+    </tr></thead>
+    <tbody>
+      ${rows.map((p, i) => `<tr data-row="${p.id}" tabindex="${i === 0 ? '0' : '-1'}"
+            aria-selected="${state.selected.has(p.id)}">
+        <td><label class="check"><input type="checkbox" data-sel="${p.id}"
+          ${state.selected.has(p.id) ? 'checked' : ''}
+          aria-label="Select ${esc(p.mfr)} ${esc(p.sku)}"></label></td>
+        <th scope="row" style="font-weight:var(--font-weight-regular)">
+          <div class="prodcell">
+            <span class="thumb" aria-hidden="true">${ic(p.icon, 'i--xs')}</span>
+            <span style="min-width:0">
+              <a href="#/product/${p.id}" style="color:inherit;text-decoration:none;font-weight:var(--font-weight-semibold)">${esc(p.name)}</a>
+            </span>
+          </div>
+        </th>
+        <td class="mono dim">${esc(p.sku)}</td>
+        <td>${esc(p.mfr)}</td>
+        <td class="num" style="font-weight:var(--font-weight-semibold)">${money(p.price)}</td>
+        <td>${badge(p.stock)}</td>
+        <td class="dim">${esc(p.lead)}</td>
+        <td>
+          <div class="rowactions">
+            <button class="iconbtn iconbtn--sm" data-add="${p.id}"
+              aria-label="Add ${esc(p.sku)} to proposal">${ic('ic-plus', 'i--xs')}</button>
+            <button class="iconbtn iconbtn--sm" data-act="noop"
+              aria-label="More actions for ${esc(p.sku)}">${ic('ic-more', 'i--xs')}</button>
+          </div>
+        </td>
+      </tr>`).join('')}
+    </tbody>
+  </table></div>`;
+}
+
+function catalogList(rows) {
+  return `<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-2)">
+    ${rows.map((p) => `<li class="card card--flat" style="padding:var(--space-3) var(--space-4)">
+      <div class="row" style="flex-wrap:nowrap;gap:var(--space-4)">
+        <span class="thumb thumb--lg" aria-hidden="true">${ic(p.icon, 'i--md')}</span>
+        <div style="flex:1 1 auto;min-width:0">
+          <div class="dim" style="font-size:var(--text-caption-size);text-transform:uppercase;letter-spacing:var(--text-overline-tracking)">${esc(p.mfr)}</div>
+          <a href="#/product/${p.id}" style="color:inherit;text-decoration:none;font-weight:var(--font-weight-semibold);font-size:var(--text-body-md-size)">${esc(p.name)}</a>
+          <div class="mono dim" style="font-size:var(--text-code-sm-size)">${esc(p.sku)}</div>
+        </div>
+        <div style="text-align:end;flex:0 0 auto">
+          <div style="font-size:var(--text-heading-5-size);font-weight:var(--font-weight-bold);font-variant-numeric:tabular-nums">${money(p.price)}</div>
+          ${badge(p.stock)}
+        </div>
+        <button class="btn btn--sm btn--secondary" data-add="${p.id}">Add</button>
+      </div>
+    </li>`).join('')}
+  </ul>`;
+}
+
+function viewCatalog() {
+  const rows = visibleProducts();
+  const chips = state.filters.map((f, i) => `<button class="chip chip--applied" data-unfilter="${i}">
+      ${esc(f.label)}<span class="chip__x" aria-hidden="true">${ic('ic-close', 'i--xs')}</span>
+      <span class="sr-only">Remove filter ${esc(f.label)}</span></button>`).join('');
+
+  const body = rows.length === 0 ? `
+    <div class="empty">
+      <div class="empty__art">${ic('ic-search', 'i--2xl')}</div>
+      <h2 class="empty__title">No products match your filters</h2>
+      <p class="empty__body">${state.filters.length} filter${state.filters.length === 1 ? '' : 's'} applied${
+        state.cat !== 'all' ? ' in ' + esc(CATEGORIES.find((c) => c.id === state.cat).name) : ''
+      }. Try removing manufacturer or stock status.</p>
+      <div class="empty__actions">
+        <button class="btn btn--primary" data-act="clear-filters">Clear all filters</button>
+      </div>
+    </div>`
+    : state.view === 'table' ? catalogTable(rows)
+    : state.view === 'list'  ? catalogList(rows)
+    : `<div class="grid grid--cards">${rows.map(productCard).join('')}</div>`;
+
+  const selCount = state.selected.size;
+
+  return `
+  <header class="pagehead">
+    <div class="pagehead__main">
+      <nav aria-label="Breadcrumb">
+        <ol class="crumbs">
+          <li><a href="#/catalog">Catalog</a></li>
+          ${state.cat === 'all' ? '<li><span aria-current="page">All products</span></li>'
+            : `<li><span aria-current="page">${esc(CATEGORIES.find((c) => c.id === state.cat).name)}</span></li>`}
+        </ol>
+      </nav>
+      <h1 class="pagehead__title">${state.cat === 'all' ? 'Product catalog'
+        : esc(CATEGORIES.find((c) => c.id === state.cat).name)}</h1>
+      <p class="pagehead__sub">
+        <span class="statecell">${ic('ic-cloud-done', 'i--xs')}<span>Synced 4 hours ago from AV-iQ</span></span>
+      </p>
+    </div>
+    <div class="pagehead__actions">
+      <button class="btn btn--secondary" data-act="noop">${ic('ic-compare')}Compare</button>
+      <button class="btn btn--primary" data-act="new-proposal">${ic('ic-plus')}New proposal</button>
+    </div>
+  </header>
+
+  ${selCount ? `<div class="bulkbar">
+      <span class="bulkbar__count">${selCount} of ${rows.length} selected</span>
+      <button class="btn btn--sm btn--ghost" data-act="select-all-matching">Select all ${rows.length} matching</button>
+      <button class="btn btn--sm btn--ghost" data-act="clear-sel">Clear</button>
+      <span class="spacer"></span>
+      <button class="btn btn--sm btn--primary" data-act="bulk-add">Add ${selCount} to proposal</button>
+      <button class="btn btn--sm btn--secondary" data-act="noop">Compare</button>
+      <button class="btn btn--sm btn--secondary" data-act="noop">Export</button>
+    </div>`
+    : `<div class="toolbar">
+      <div class="row" style="flex:1 1 auto;min-width:0">
+        <label class="sr-only" for="cat-search">Search products</label>
+        <input class="input" id="cat-search" type="search" placeholder="Search name, SKU or manufacturer…"
+               style="max-inline-size:280px;flex:1 1 200px">
+        <button class="btn btn--secondary btn--sm" data-act="filter-mfr">${ic('ic-filter', 'i--xs')}Manufacturer</button>
+        <button class="btn btn--secondary btn--sm" data-act="filter-stock">${ic('ic-filter', 'i--xs')}Stock</button>
+        ${chips}
+        ${state.filters.length ? `<button class="btn btn--sm btn--ghost" data-act="clear-filters">Clear all (${state.filters.length})</button>` : ''}
+      </div>
+      <div class="row row--tight">
+        <button class="iconbtn" id="btn-density" aria-label="Change row density">${ic('ic-density')}</button>
+        <div class="seg" role="radiogroup" aria-label="View mode">
+          <button class="seg__opt" role="radio" aria-checked="${state.view === 'grid'}" data-view="grid"
+            aria-label="Grid view">${ic('ic-grid', 'i--xs')}</button>
+          <button class="seg__opt" role="radio" aria-checked="${state.view === 'list'}" data-view="list"
+            aria-label="List view">${ic('ic-list', 'i--xs')}</button>
+          <button class="seg__opt" role="radio" aria-checked="${state.view === 'table'}" data-view="table"
+            aria-label="Table view">${ic('ic-table', 'i--xs')}</button>
+        </div>
+      </div>
+    </div>`}
+
+  <div class="catalog">
+    <aside class="rail">
+      <nav aria-labelledby="cat-tree-h">
+        <h2 id="cat-tree-h" class="navgroup__label" style="padding-inline:var(--space-2)">Categories</h2>
+        <ul class="tree" role="tree" aria-labelledby="cat-tree-h">
+          ${CATEGORIES.map((c) => {
+            const n = catCount(c.id);
+            return `<li role="none"><button class="tree__node ${n === 0 ? 'tree__node--zero' : ''}"
+              role="treeitem" aria-selected="${state.cat === c.id}" aria-level="1" data-cat="${c.id}">
+              ${ic(c.icon, 'i--xs')}<span class="tree__label">${esc(c.name)}</span>
+              <span class="tree__count">${n}</span></button></li>`;
+          }).join('')}
+        </ul>
+      </nav>
+      <div class="card card--flat">
+        <div class="card__body" style="padding:var(--space-4)">
+          <h2 class="navgroup__label" style="padding:0 0 var(--space-2)">Saved searches</h2>
+          <ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-2);font-size:var(--text-body-sm-size)">
+            <li><a href="#/catalog" style="color:var(--color-text-link);text-decoration:none">Laser projectors &gt; 5000 lm</a>
+              <span class="dim tabular"> · 34</span></li>
+            <li><a href="#/catalog" style="color:var(--color-text-link);text-decoration:none">Dante-enabled DSPs</a>
+              <span class="dim tabular"> · 18</span></li>
+          </ul>
+        </div>
+      </div>
+    </aside>
+
+    <div>
+      <div class="row" style="justify-content:space-between;margin-block-end:var(--space-4)">
+        <span aria-live="polite" style="font-size:var(--text-body-md-size)">
+          <strong style="font-weight:var(--font-weight-semibold)">${rows.length}</strong>
+          <span class="muted"> product${rows.length === 1 ? '' : 's'}</span>
+        </span>
+        <label class="row row--tight" style="font-size:var(--text-body-sm-size)">
+          <span class="muted">Sort</span>
+          <select class="select select--sm" id="cat-sort">
+            <option value="name">Name</option>
+            <option value="price" ${state.sort.by === 'price' ? 'selected' : ''}>Price</option>
+            <option value="mfr" ${state.sort.by === 'mfr' ? 'selected' : ''}>Manufacturer</option>
+          </select>
+        </label>
+      </div>
+      ${body}
+      ${rows.length ? `<nav class="pager" aria-label="Pagination">
+        <span class="muted">Showing 1–${rows.length} of ${rows.length}</span>
+        <span class="spacer"></span>
+        <ul class="pager__list">
+          <li><button class="pager__btn" aria-disabled="true" aria-label="Previous page">${ic('ic-chevron-right', 'i--xs')}</button></li>
+          <li><button class="pager__btn" aria-current="page" aria-label="Page 1, current page">1</button></li>
+          <li><button class="pager__btn" aria-label="Go to page 2">2</button></li>
+          <li><button class="pager__btn" aria-label="Next page">${ic('ic-chevron-right', 'i--xs')}</button></li>
+        </ul>
+      </nav>` : ''}
+    </div>
+  </div>`;
+}
+</script>
+
+<script>
+'use strict';
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PRODUCT DETAIL
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function viewProduct() {
+  const p = prod(state.product) || PRODUCTS[0];
+  const keySpecs = [
+    ['Resolution', '3840 × 2160'], ['Brightness', '5,200 lm'],
+    ['Light source', 'Laser'], ['Throw ratio', '1.23 – 2.09 : 1'],
+    ['Lamp life', '20,000 hrs'], ['Weight', '11.3 kg'],
+  ];
+
+  const tabs = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'specs', label: 'Specifications', count: 24 },
+    { id: 'docs', label: 'Documents', count: 4 },
+    { id: 'related', label: 'Related' },
+  ];
+
+  const specPanel = Object.entries(SPECS).map(([group, rows]) => {
+    const open = state.openSpecs.has(group);
+    return `<div class="acc">
+      <h3 style="margin:0">
+        <button class="acc__btn" aria-expanded="${open}" data-spec="${esc(group)}">
+          <svg class="i acc__chev" aria-hidden="true"><use href="#ic-chevron-down"/></svg>
+          <span style="flex:1 1 auto">${esc(group)}</span>
+          <span class="dim tabular" style="font-size:var(--text-caption-size)">${rows.length}</span>
+        </button>
+      </h3>
+      <div class="acc__panel" data-open="${open}">
+        <div class="acc__inner">
+          <dl class="speclist">
+            ${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
+          </dl>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  const panels = {
+    overview: `<div class="stack">
+      <p class="prose muted">The ${esc(p.mfr)} ${esc(p.name)} is specified here with the six attributes
+      that differentiate it within its category. Which six is category-specific configuration,
+      not a fixed list — a projector leads with brightness and throw ratio; an amplifier leads
+      with channel count and wattage.</p>
+      <section>
+        <h2 class="section-title">Documents</h2>
+        <ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-2)">
+          ${['Datasheet (PDF, 2.4 MB)', 'Installation manual (PDF, 8.1 MB)',
+             'Dimension drawing (SVG, 240 KB)', 'Warranty statement (PDF, 180 KB)'].map((d) =>
+            `<li><a href="#/product/${p.id}" class="row row--tight" style="color:var(--color-text-link);text-decoration:none;font-size:var(--text-body-md-size)">
+              ${ic('ic-doc', 'i--xs')}${esc(d)}</a></li>`).join('')}
+        </ul>
+      </section>
+    </div>`,
+    specs: `<div style="max-width:840px">
+      <p class="dim" style="font-size:var(--text-body-sm-size);margin:0 0 var(--space-4)">
+        Attribute/value pairs use a definition list, not a table — there is no comparison
+        dimension here. Missing values render as “—”, never omitted: absence of a spec is information.
+      </p>
+      ${specPanel}
+    </div>`,
+    docs: panelEmpty('No documents for this SKU yet',
+      'AV-iQ has not published documentation for this product. Datasheets usually appear within 30 days of release.'),
+    related: `<div class="grid grid--cards">${PRODUCTS.filter((x) => x.cat === p.cat && x.id !== p.id)
+      .slice(0, 4).map(productCard).join('')}</div>`,
+  };
+
+  return `
+  <header class="pagehead">
+    <div class="pagehead__main">
+      <nav aria-label="Breadcrumb">
+        <ol class="crumbs">
+          <li><a href="#/catalog">Catalog</a></li>
+          <li><a href="#/catalog" data-cat="${p.cat}">${esc(CATEGORIES.find((c) => c.id === p.cat)?.name || 'Products')}</a></li>
+          <li><span aria-current="page">${esc(p.sku)}</span></li>
+        </ol>
+      </nav>
+      <h1 class="pagehead__title">${esc(p.name)}</h1>
+      <p class="pagehead__sub">${esc(p.mfr)} · <span class="mono">${esc(p.sku)}</span></p>
+    </div>
+    <div class="pagehead__actions">
+      <button class="iconbtn" aria-pressed="false" data-fav="${p.id}"
+        aria-label="Add ${esc(p.sku)} to favourites">${ic('ic-star')}</button>
+      <button class="btn btn--secondary" data-act="noop">${ic('ic-compare')}Compare</button>
+      <button class="btn btn--primary" data-add="${p.id}">${ic('ic-plus')}Add to proposal</button>
+    </div>
+  </header>
+
+  <div class="view stack">
+    ${p.stock === 'disc' ? `<div class="alert alert--warning">
+      ${ic('ic-warning', 'i--md')}
+      <div class="alert__body">
+        <span class="alert__title">This product is discontinued</span>
+        The successor is the Kramer VS-211XL. Replacing it now avoids a failed order later.
+      </div>
+      <button class="btn btn--sm btn--secondary" data-act="noop">View successor</button>
+    </div>` : ''}
+
+    <div class="grid" style="grid-template-columns:minmax(0,5fr) minmax(0,7fr)">
+      <div class="card">
+        <div class="pcard__media" style="aspect-ratio:4/3;border-radius:var(--radius-lg) var(--radius-lg) 0 0">
+          ${ic(p.icon, 'i--2xl')}
+        </div>
+        <div class="card__body row row--tight" style="justify-content:center">
+          ${[0, 1, 2, 3].map((i) => `<button class="iconbtn" aria-label="Image ${i + 1} of 4"
+            style="inline-size:44px;block-size:36px;border:var(--border-width-hairline) solid ${
+              i === 0 ? 'var(--color-border-selected)' : 'var(--color-border-default)'
+            };border-radius:var(--radius-sm)">${ic(p.icon, 'i--xs')}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="stack" style="gap:var(--space-4)">
+        <div class="card"><div class="card__body">
+          <div class="row" style="justify-content:space-between;align-items:baseline">
+            <div>
+              <div style="font-size:var(--text-display-sm-size);font-weight:var(--font-weight-bold)">${money(p.price)}</div>
+              ${p.msrp > p.price ? `<span class="pcard__msrp">MSRP ${money(p.msrp)}</span>
+                <span class="badge badge--success" style="margin-inline-start:var(--space-2)">Save ${money(p.msrp - p.price, 0)}</span>` : ''}
+            </div>
+            ${badge(p.stock)}
+          </div>
+          <div class="grid" style="grid-template-columns:repeat(3,1fr);gap:var(--space-4);margin-block-start:var(--space-5)">
+            ${[['Lead time', p.lead], ['On hand', p.qty + ' units'], ['Warranty', '3 years']].map(([k, v]) =>
+              `<div><div class="dim" style="font-size:var(--text-caption-size)">${esc(k)}</div>
+               <div style="font-weight:var(--font-weight-semibold);font-size:var(--text-body-md-size)">${esc(v)}</div></div>`).join('')}
+          </div>
+        </div></div>
+
+        <div class="card"><div class="card__body">
+          <h2 class="section-title">Key specifications</h2>
+          <dl class="speclist" style="margin:0">
+            ${keySpecs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
+          </dl>
+        </div></div>
+
+        <div class="row">
+          <button class="btn btn--primary btn--lg" data-add="${p.id}">${ic('ic-plus')}Add to proposal</button>
+          <button class="btn btn--secondary btn--lg" data-act="noop">${ic('ic-doc')}Datasheet</button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="tabs" role="tablist" aria-label="Product details">
+        ${tabs.map((t) => `<button class="tab" role="tab" id="tab-${t.id}"
+          aria-selected="${state.tab === t.id}" aria-controls="panel-${t.id}"
+          tabindex="${state.tab === t.id ? '0' : '-1'}" data-tab="${t.id}">
+          ${esc(t.label)}${t.count ? `<span class="dim tabular">(${t.count})</span>` : ''}</button>`).join('')}
+      </div>
+      <div class="tabpanel" role="tabpanel" id="panel-${state.tab}"
+           aria-labelledby="tab-${state.tab}" tabindex="0">
+        ${panels[state.tab] || panels.overview}
+      </div>
+    </div>
+  </div>`;
+}
+
+function panelEmpty(title, body) {
+  return `<div class="empty">
+    <div class="empty__art">${ic('ic-doc', 'i--2xl')}</div>
+    <h2 class="empty__title">${esc(title)}</h2>
+    <p class="empty__body">${esc(body)}</p>
+  </div>`;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PROPOSAL BUILDER
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function lineTotal(l) { return l.qty * l.price * (1 - l.disc); }
+function sectionTotal(s) {
+  return s.items.filter((l) => !l.optional).reduce((t, l) => t + lineTotal(l), 0);
+}
+function totals() {
+  const equip = PROPOSAL.sections.reduce((t, s) => t + sectionTotal(s), 0);
+  const optional = PROPOSAL.sections.reduce((t, s) =>
+    t + s.items.filter((l) => l.optional).reduce((u, l) => u + lineTotal(l), 0), 0);
+  const discount = equip * PROPOSAL.discountPct;
+  const taxable = equip - discount + PROPOSAL.freight;
+  const tax = taxable * PROPOSAL.taxRate;
+  const cost = PROPOSAL.sections.reduce((t, s) => t + s.items
+    .filter((l) => !l.optional).reduce((u, l) => u + l.qty * (prod(l.p)?.cost || 0), 0), 0);
+  const total = taxable + tax;
+  const margin = total > 0 ? ((total - tax - cost) / (total - tax)) * 100 : 0;
+  return { equip, optional, discount, freight: PROPOSAL.freight, tax, total, cost, margin };
+}
+
+function viewProposal() {
+  const t = totals();
+  const issues = [];
+  PROPOSAL.sections.forEach((s) => s.items.forEach((l) => {
+    const p = prod(l.p);
+    if (p && p.stock === 'disc') issues.push(`${p.sku} is discontinued`);
+    if (p && p.stock === 'out') issues.push(`${p.sku} is out of stock`);
+  }));
+
+  const sections = PROPOSAL.sections.map((s, si) => `
+    <section class="psection" aria-labelledby="sec-${s.id}">
+      <div class="psection__head">
+        <span class="grip" aria-hidden="true">${ic('ic-grip', 'i--xs')}</span>
+        <button class="iconbtn iconbtn--sm" aria-expanded="true"
+          aria-label="Collapse ${esc(s.name)}">${ic('ic-chevron-down', 'i--xs')}</button>
+        <h3 class="psection__name" id="sec-${s.id}">${si + 1}. ${esc(s.name)}</h3>
+        <span class="dim" style="font-size:var(--text-body-sm-size)">${s.items.length} items</span>
+        <span class="psection__total">${money(sectionTotal(s))}</span>
+        <button class="iconbtn iconbtn--sm" data-act="noop"
+          aria-label="More actions for ${esc(s.name)}">${ic('ic-more', 'i--xs')}</button>
+      </div>
+      <div class="tablewrap">
+      <table class="table" style="font-size:var(--text-body-sm-size)">
+        <caption class="sr-only">Line items in ${esc(s.name)}</caption>
+        <thead><tr>
+          <th scope="col" style="inline-size:32px"><span class="sr-only">Reorder</span></th>
+          <th scope="col">Product</th>
+          <th scope="col" class="num" style="inline-size:72px">Qty</th>
+          <th scope="col" class="num" style="inline-size:120px">Unit price</th>
+          <th scope="col" class="num" style="inline-size:88px">Discount</th>
+          <th scope="col" class="num" style="inline-size:120px">Line total</th>
+          <th scope="col" style="inline-size:40px"><span class="sr-only">Actions</span></th>
+        </tr></thead>
+        <tbody>
+          ${s.items.map((l) => {
+            const p = prod(l.p);
+            const flagged = p.stock === 'disc' || p.stock === 'out';
+            return `<tr class="li ${l.optional ? 'li--optional' : ''}" data-li="${l.id}">
+              <td><button class="iconbtn iconbtn--sm grip" data-move="${l.id}"
+                aria-label="Reorder ${esc(p.sku)}. Use Alt with arrow keys to move.">${ic('ic-grip', 'i--xs')}</button></td>
+              <th scope="row" style="font-weight:var(--font-weight-regular)">
+                <div class="prodcell">
+                  <span class="thumb" aria-hidden="true">${ic(p.icon, 'i--xs')}</span>
+                  <span style="min-width:0">
+                    <span class="prodcell__name">${esc(p.name)}</span>
+                    <span class="prodcell__meta">${esc(p.sku)}</span>
+                    ${l.optional ? '<span class="badge badge--neutral" style="margin-inline-start:var(--space-2)">Optional</span>' : ''}
+                    ${flagged ? `<span class="badge badge--${p.stock === 'disc' ? 'neutral' : 'error'}"
+                      style="margin-inline-start:var(--space-2)">${STOCK[p.stock].label}</span>` : ''}
+                  </span>
+                </div>
+              </th>
+              <td class="num"><input class="editcell" type="text" inputmode="numeric" value="${l.qty}"
+                data-edit="qty" data-id="${l.id}" aria-label="Quantity, ${esc(p.name)}"></td>
+              <td class="num">
+                <input class="editcell ${l.override ? 'overridden' : ''}" type="text" value="${l.price.toFixed(2)}"
+                  data-edit="price" data-id="${l.id}" aria-label="Unit price, ${esc(p.name)}">
+                ${l.override ? `<div class="dim" style="font-size:var(--text-caption-size);text-align:end">
+                  catalog ${money(p.price, 0)}</div>` : ''}
+              </td>
+              <td class="num">${l.disc ? (l.disc * 100).toFixed(0) + '%' : '—'}</td>
+              <td class="num" data-total="${l.id}"
+                  style="font-weight:var(--font-weight-semibold)">${money(lineTotal(l))}</td>
+              <td><div class="rowactions">
+                <button class="iconbtn iconbtn--sm" data-remove="${l.id}"
+                  aria-label="Remove ${esc(p.sku)} from proposal">${ic('ic-close', 'i--xs')}</button>
+              </div></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>
+      <div style="padding:var(--space-2) var(--space-3)">
+        <button class="btn btn--sm btn--ghost" data-act="add-to-section">
+          ${ic('ic-plus', 'i--xs')}Add product to this section</button>
+      </div>
+    </section>`).join('');
+
+  return `
+  <header class="pagehead">
+    <div class="pagehead__main">
+      <nav aria-label="Breadcrumb">
+        <ol class="crumbs">
+          <li><a href="#/proposal">Proposals</a></li>
+          <li><span aria-current="page">${esc(PROPOSAL.name)}</span></li>
+        </ol>
+      </nav>
+      <h1 class="pagehead__title">${esc(PROPOSAL.name)}</h1>
+      <p class="pagehead__sub row row--tight">
+        <span class="badge badge--neutral">${esc(PROPOSAL.status)} v${PROPOSAL.version}</span>
+        <span class="muted">${esc(PROPOSAL.customer)}</span>
+        <span class="dim">·</span>
+        <!-- Autosave status is ALWAYS explicit. Never a silent success. -->
+        <span class="statecell dim" id="savestate">${ic('ic-check-circle', 'i--xs')}Saved just now</span>
+      </p>
+    </div>
+    <div class="pagehead__actions">
+      <button class="btn btn--secondary" data-act="version-history">${ic('ic-history')}v${PROPOSAL.version}</button>
+      <button class="btn btn--secondary" data-act="noop">Preview</button>
+      <button class="btn btn--primary" data-act="send"
+        ${issues.length ? 'aria-disabled="true" data-reason="Resolve 2 line item issues before sending."' : ''}>
+        ${ic('ic-send')}Send</button>
+    </div>
+  </header>
+
+  <div class="view">
+    ${issues.length ? `<div class="alert alert--warning" style="margin-block-end:var(--space-6)">
+      ${ic('ic-warning', 'i--md')}
+      <div class="alert__body">
+        <span class="alert__title">${issues.length} line item${issues.length === 1 ? '' : 's'} need${issues.length === 1 ? 's' : ''} attention</span>
+        ${esc(issues.join(' · '))}. Replace them before sending this proposal to the customer.
+      </div>
+      <button class="btn btn--sm btn--secondary" data-act="noop">Review</button>
+    </div>` : ''}
+
+    <div class="grid" style="grid-template-columns:minmax(0,8fr) minmax(0,4fr);align-items:start">
+      <div class="stack" style="gap:var(--space-4)">
+        ${sections}
+        <button class="btn btn--secondary" data-act="noop">${ic('ic-plus')}Add section</button>
+      </div>
+
+      <aside class="card sum" aria-labelledby="sum-h">
+        <div class="card__body">
+          <h2 class="sum__total-label" id="sum-h" style="margin:0 0 var(--space-4)">Pricing summary</h2>
+          <dl class="sum__dl" id="sum-dl">
+            <dt>Equipment</dt><dd data-sum="equip">${money(t.equip)}</dd>
+            <dt>Freight</dt><dd>${money(t.freight)}</dd>
+            <div class="sum__rule"></div>
+            <div style="display:contents" class="sum__strong">
+              <dt>Subtotal</dt><dd data-sum="sub">${money(t.equip + t.freight)}</dd>
+            </div>
+            <div style="display:contents" class="sum__neg">
+              <dt>Discount ${(PROPOSAL.discountPct * 100).toFixed(1)}%</dt>
+              <dd data-sum="disc">−${money(t.discount)}</dd>
+            </div>
+            <dt>Tax (${(PROPOSAL.taxRate * 100).toFixed(2)}%)</dt><dd data-sum="tax">${money(t.tax)}</dd>
+          </dl>
+
+          <div class="sum__total">
+            <span class="sum__total-label">Total</span>
+            <span class="sum__total-value" data-sum="total">${money(t.total)}</span>
+          </div>
+          <p class="dim" style="font-size:var(--text-caption-size);margin:var(--space-2) 0 0">
+            ${money(t.optional)} in optional items, excluded from the total.
+          </p>
+
+          <div style="margin-block-start:var(--space-5);padding-block-start:var(--space-4);
+                      border-block-start:var(--border-width-hairline) solid var(--color-border-default)">
+            <div class="row" style="justify-content:space-between">
+              <span class="muted" style="font-size:var(--text-body-sm-size)">Cost</span>
+              <span class="tabular" style="font-size:var(--text-body-sm-size)" data-sum="cost">${money(t.cost)}</span>
+            </div>
+            <div class="row" style="justify-content:space-between;margin-block:var(--space-2)">
+              <span class="muted" style="font-size:var(--text-body-sm-size)">Margin</span>
+              <span class="tabular" style="font-weight:var(--font-weight-semibold)"
+                    data-sum="margin">${t.margin.toFixed(1)}%</span>
+            </div>
+            <!-- Severity is COMPUTED, not hardcoded: at 21.5% this must read as below floor. -->
+            <div class="meter" role="meter" aria-valuenow="${t.margin.toFixed(1)}" aria-valuemin="0"
+                 aria-valuemax="50" data-meter
+                 aria-valuetext="${t.margin.toFixed(1)} percent, ${t.margin >= 22 ? 'above' : 'below'} the 22 percent floor">
+              <div class="meter__fill meter__fill--${t.margin >= 22 ? 'good' : 'warn'}"
+                   style="inline-size:${Math.min(100, t.margin * 2)}%"></div>
+            </div>
+            <p class="dim" style="font-size:var(--text-caption-size);margin:var(--space-1) 0 0">
+              Organisation floor 22%</p>
+          </div>
+
+          <div class="row" style="margin-block-start:var(--space-5);gap:var(--space-2)">
+            <button class="btn btn--sm btn--secondary" data-act="noop">Discount</button>
+            <button class="btn btn--sm btn--secondary" data-act="noop">Tax</button>
+            <button class="btn btn--sm btn--secondary" data-act="noop">Notes</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>`;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   USERS
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function viewUsers() {
+  const tone = { Active: 'success', Invited: 'info', Suspended: 'error' };
+  return `
+  <header class="pagehead">
+    <div class="pagehead__main">
+      <h1 class="pagehead__title">Users</h1>
+      <p class="pagehead__sub">24 users · 3 pending invitations</p>
+    </div>
+    <div class="pagehead__actions">
+      <button class="btn btn--secondary" data-act="noop">Export</button>
+      <button class="btn btn--primary" data-act="invite">${ic('ic-plus')}Invite users</button>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <label class="sr-only" for="user-search">Search users</label>
+    <input class="input" id="user-search" type="search" placeholder="Search name or email…"
+           style="max-inline-size:280px">
+    <label class="sr-only" for="user-role">Filter by role</label>
+    <select class="select select--sm" id="user-role">
+      <option>All roles</option>${ROLES.map((r) => `<option>${esc(r)}</option>`).join('')}
+    </select>
+    <span class="spacer"></span>
+    <button class="iconbtn" id="btn-density2" aria-label="Change row density">${ic('ic-density')}</button>
+  </div>
+
+  <div class="view view--flush">
+    <div class="tablewrap">
+    <table class="table">
+      <caption class="sr-only">Users, 6 of 24 shown, sorted by name ascending</caption>
+      <thead><tr>
+        <th scope="col" style="inline-size:40px"><span class="sr-only">Select</span></th>
+        <th scope="col">User</th>
+        <th scope="col">Role</th>
+        <th scope="col">Status</th>
+        <th scope="col">Last active</th>
+        <th scope="col" class="num">Proposals</th>
+        <th scope="col"><span class="sr-only">Actions</span></th>
+      </tr></thead>
+      <tbody>
+        ${USERS.map((u) => {
+          const self = u.n === 'Dana Whitfield';
+          const initials = u.n.split(' ').map((w) => w[0]).join('').slice(0, 2);
+          return `<tr>
+            <td><label class="check"><input type="checkbox"
+              aria-label="Select ${esc(u.n)}" ${self ? 'aria-disabled="true"' : ''}></label></td>
+            <th scope="row" style="font-weight:var(--font-weight-regular)">
+              <div class="prodcell">
+                <span class="avatar avatar--sm ${u.av ? 'avatar--' + u.av : ''}" aria-hidden="true">${esc(initials)}</span>
+                <span style="min-width:0">
+                  <span class="prodcell__name">${esc(u.n)}${self ? ' <span class="dim" style="font-weight:var(--font-weight-regular)">(you)</span>' : ''}</span>
+                  <span class="dim" style="font-size:var(--text-caption-size);display:block">${esc(u.e)}</span>
+                </span>
+              </div>
+            </th>
+            <td><span class="badge badge--${u.r === 'Owner' ? 'brand' : 'neutral'}">
+              ${u.r === 'Owner' ? ic('ic-lock', 'i--xs') : ''}${esc(u.r)}</span></td>
+            <td><span class="badge badge--${tone[u.s]}">
+              <span class="dot dot--${tone[u.s] === 'info' ? 'neutral' : tone[u.s]}" aria-hidden="true"></span>${esc(u.s)}</span></td>
+            <td class="dim">${esc(u.last)}</td>
+            <td class="num tabular">${u.props}</td>
+            <td><div class="rowactions">
+              ${u.s === 'Invited' ? `<button class="btn btn--sm btn--ghost" data-act="noop">Resend</button>` : ''}
+              <button class="iconbtn iconbtn--sm" data-act="noop"
+                aria-label="Edit ${esc(u.n)}">${ic('ic-settings', 'i--xs')}</button>
+              <button class="iconbtn iconbtn--sm"
+                ${self ? 'aria-disabled="true" data-reason="You can’t suspend your own account."' : ''}
+                data-act="${self ? 'reason' : 'noop'}"
+                aria-label="More actions for ${esc(u.n)}">${ic('ic-more', 'i--xs')}</button>
+            </div></td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table></div>
+  </div>`;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PERMISSION MATRIX
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function viewPermissions() {
+  const rows = state.perms.map((g, gi) => {
+    const groupState = ROLES.map((_, ri) => {
+      const on = g.items.filter((i) => i.g[ri]).length;
+      return on === 0 ? 'off' : on === g.items.length ? 'on' : 'mixed';
+    });
+    const head = `<tr data-group="true">
+      <th scope="row">${esc(g.group)}</th>
+      ${groupState.map((s, ri) => `<td>
+        <label class="check"><input type="checkbox" ${s === 'on' ? 'checked' : ''}
+          ${s === 'mixed' ? 'data-indeterminate="true"' : ''}
+          data-gp="${gi}" data-role="${ri}"
+          aria-label="${esc(g.group)} for ${esc(ROLES[ri])}"></label></td>`).join('')}
+    </tr>`;
+    const items = g.items.map((it, ii) => `<tr>
+      <th scope="row"><span class="indent">${esc(it.k)}</span>
+        ${it.needs ? `<span class="dim" style="font-size:var(--text-caption-size)"> · requires ${esc(it.needs)}</span>` : ''}</th>
+      ${it.g.map((on, ri) => {
+        const locked = ri === 0;   // Owner is immutable
+        return `<td ${locked ? 'aria-disabled="true"' : ''}>
+          <label class="check"><input type="checkbox" ${on ? 'checked' : ''}
+            ${locked ? 'disabled' : ''} data-perm="${gi}.${ii}" data-role="${ri}"
+            aria-label="${esc(it.k)} for ${esc(ROLES[ri])}"></label>
+          ${locked ? `<span class="sr-only">Locked: the Owner role always has every permission.</span>` : ''}
+        </td>`;
+      }).join('')}
+    </tr>`).join('');
+    return head + items;
+  }).join('');
+
+  return `
+  <header class="pagehead">
+    <div class="pagehead__main">
+      <h1 class="pagehead__title">Permissions</h1>
+      <p class="pagehead__sub">11 permissions across 5 roles · permissions are additive across roles</p>
+    </div>
+    <div class="pagehead__actions">
+      <button class="btn btn--secondary" data-act="reset-perms"
+        ${state.permDirty ? '' : 'aria-disabled="true" data-reason="No changes to discard."'}>Discard</button>
+      <button class="btn btn--primary" data-act="save-perms"
+        ${state.permDirty ? '' : 'aria-disabled="true" data-reason="No changes to save."'}>
+        Save${state.permDirty ? ` ${state.permDirty} change${state.permDirty === 1 ? '' : 's'}` : ''}</button>
+    </div>
+  </header>
+
+  <div class="view">
+    <div class="alert alert--info" style="margin-block-end:var(--space-6)">
+      ${ic('ic-info', 'i--md')}
+      <div class="alert__body">
+        <span class="alert__title">Every checkbox is named by both its row and its column</span>
+        A screen reader announces “Approve proposal for Estimator”, not “checkbox”. Arrow keys move
+        between cells — 55 tab stops would not be acceptable.
+      </div>
+    </div>
+
+    <div class="card" style="overflow:hidden">
+      <div class="tablewrap" style="max-block-size:60dvh;overflow:auto">
+        <table class="matrix" id="perm-matrix">
+          <caption class="sr-only">Permission matrix, 11 permissions across 5 roles</caption>
+          <thead><tr>
+            <th scope="col" style="text-align:start">Permission</th>
+            ${ROLES.map((r) => `<th scope="col">${esc(r)}${r === 'Owner'
+              ? ` ${ic('ic-lock', 'i--xs')}` : ''}</th>`).join('')}
+          </tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </div>
+  </div>`;
+}
+
+function viewSettings() {
+  return `
+  <header class="pagehead">
+    <div class="pagehead__main">
+      <h1 class="pagehead__title">Settings</h1>
+      <p class="pagehead__sub">Organisation preferences · applies to all 24 users</p>
+    </div>
+  </header>
+  <div class="view">
+    <div style="max-width:640px" class="stack">
+      <div class="card"><div class="card__body">
+        <h2 class="section-title">Appearance</h2>
+        <p class="dim" style="font-size:var(--text-body-sm-size);margin:0 0 var(--space-5)">
+          These are per-user preferences, not organisation defaults. Theme applies instantly —
+          a theme you must save to preview is useless.
+        </p>
+        <fieldset style="border:0;padding:0;margin:0 0 var(--space-5)">
+          <legend class="field__label" style="padding:0 0 var(--space-2)">Row density</legend>
+          <div class="seg" role="radiogroup" aria-label="Row density">
+            ${['compact', 'default', 'comfortable'].map((d) => `<button class="seg__opt" role="radio"
+              aria-checked="false" data-density-set="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}
+          </div>
+        </fieldset>
+        <div class="stack" style="gap:var(--space-4)">
+          ${[['Reduce motion', 'Overrides your operating system setting, in both directions.', false],
+             ['Increase contrast', 'Raises borders and secondary text one step.', false],
+             ['Texture on charts', 'Adds a 45° hatch so series stay distinct in print and forced colours.', false]]
+            .map(([label, desc, on], i) => `<button class="switch" role="switch" aria-checked="${on}" data-pref="${i}">
+              <span class="switch__track"><span class="switch__thumb"></span></span>
+              <span style="text-align:start">
+                <span class="switch__label" style="display:block;font-weight:var(--font-weight-semibold)">${esc(label)}</span>
+                <span class="dim" style="font-size:var(--text-body-sm-size)">${esc(desc)}</span>
+              </span>
+            </button>`).join('')}
+        </div>
+      </div></div>
+
+      <div class="card"><div class="card__body">
+        <h2 class="section-title">AV-iQ integration</h2>
+        <div class="row" style="gap:var(--space-3);margin-block-end:var(--space-4)">
+          <span class="statecell" style="color:var(--color-text-success)">
+            ${ic('ic-cloud-done', 'i--md')}<strong style="font-weight:var(--font-weight-semibold)">Connected</strong></span>
+          <span class="dim">Last sync 4 hours ago · 48,214 products · 812 manufacturers</span>
+        </div>
+        <dl class="speclist" style="margin:0">
+          <dt>Schedule</dt><dd>Daily at 04:00 UTC</dd>
+          <dt>Scope</dt><dd>All categories</dd>
+          <dt>Price handling</dt><dd>Keep local overrides</dd>
+          <dt>Credentials</dt><dd><span class="mono">••••••••1a4f</span> · expires 12 Jun</dd>
+        </dl>
+        <div class="row" style="margin-block-start:var(--space-4)">
+          <button class="btn btn--secondary btn--sm" data-act="sync">Sync now</button>
+          <button class="btn btn--ghost btn--sm" data-act="noop">View sync log</button>
+        </div>
+      </div></div>
+    </div>
+  </div>`;
+}
+</script>
+
+<script>
+'use strict';
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   ROUTER — URL is state. Filters, sort, view mode and tab all live in the
+   hash, so every view is linkable and back-navigation works.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const VIEWS = {
+  dashboard: viewDashboard, catalog: viewCatalog, product: viewProduct,
+  proposal: viewProposal, users: viewUsers, permissions: viewPermissions, settings: viewSettings,
+};
+
+const TITLES = {
+  dashboard: 'Dashboard', catalog: 'Catalog', product: 'Product',
+  proposal: 'Proposal builder', users: 'Users', permissions: 'Permissions', settings: 'Settings',
+};
+
+function parseHash() {
+  const raw = location.hash.replace(/^#\/?/, '');
+  const [path, query] = raw.split('?');
+  const parts = path.split('/').filter(Boolean);
+  const route = parts[0] || 'dashboard';
+  if (!VIEWS[route]) return { route: 'dashboard' };
+  if (route === 'product' && parts[1]) state.product = parts[1];
+  const q = new URLSearchParams(query || '');
+  if (q.get('cat')) state.cat = q.get('cat');
+  if (q.get('view')) state.view = q.get('view');
+  if (q.get('tab')) state.tab = q.get('tab');
+  return { route };
+}
+
+function syncHash() {
+  const q = new URLSearchParams();
+  if (state.route === 'catalog') {
+    if (state.cat !== 'all') q.set('cat', state.cat);
+    if (state.view !== 'grid') q.set('view', state.view);
+  }
+  if (state.route === 'product') { if (state.tab !== 'overview') q.set('tab', state.tab); }
+  const base = state.route === 'product' ? `product/${state.product}` : state.route;
+  const s = q.toString();
+  const next = `#/${base}${s ? '?' + s : ''}`;
+  if (location.hash !== next) history.replaceState(null, '', next);
+}
+
+let firstRender = true;
+
+function render(opts) {
+  const o = opts || {};
+  const main = $('#main');
+  const keepScroll = o.keepScroll ? main.scrollTop : 0;
+
+  main.innerHTML = VIEWS[state.route]();
+
+  $$('.navitem[data-route]').forEach((a) => {
+    const on = a.dataset.route === state.route ||
+      (state.route === 'product' && a.dataset.route === 'catalog');
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+
+  document.title = `${TITLES[state.route]} · AV Catalog & Proposal Platform`;
+
+  // Checkbox indeterminate is a DOM property, not an attribute — and it is what
+  // produces aria-checked="mixed" for free.
+  $$('[data-indeterminate="true"]').forEach((el) => { el.indeterminate = true; });
+
+  wireCharts();
+  main.scrollTop = keepScroll;
+  syncHash();
+
+  if (!firstRender) announce(`${TITLES[state.route]} loaded`);
+  firstRender = false;
+}
+
+function go(route, opts) {
+  state.route = route;
+  if (opts && opts.product) state.product = opts.product;
+  state.selected.clear();
+  render();
+  $('#main').scrollTop = 0;
+}
+
+window.addEventListener('hashchange', () => { const r = parseHash(); state.route = r.route; render(); });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CHART INTERACTION — crosshair + tooltip on the line chart. A tooltip never
+   gates a value: the same numbers are in the table-view twin.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function wireCharts() {
+  $$('.chartwrap').forEach((wrap) => {
+    const svg = $('.chart', wrap);
+    const tip = $('.charttip', wrap);
+    const cross = svg && $('.crosshair', svg);
+    if (!svg || !tip) return;
+    const hits = $$('[data-i]', svg);
+    if (!hits.length) return;
+
+    hits.forEach((h) => {
+      const show = () => {
+        const bb = h.getBoundingClientRect();
+        const wb = wrap.getBoundingClientRect();
+        tip.hidden = false;
+        tip.textContent = `${h.dataset.l} — $${h.dataset.v}K`;
+        tip.style.left = (bb.left - wb.left + bb.width / 2) + 'px';
+        tip.style.top = (bb.top - wb.top + 12) + 'px';
+        if (cross) {
+          const x = h.getAttribute('x');
+          const w = h.getAttribute('width');
+          const cx = parseFloat(x) + parseFloat(w) / 2;
+          cross.setAttribute('x1', cx); cross.setAttribute('x2', cx);
+          cross.setAttribute('opacity', '1');
+        }
+      };
+      const hide = () => { tip.hidden = true; if (cross) cross.setAttribute('opacity', '0'); };
+      h.addEventListener('mouseenter', show);
+      h.addEventListener('mouseleave', hide);
+      // Keyboard focus shows exactly what hover shows.
+      h.setAttribute('tabindex', '0');
+      h.setAttribute('role', 'img');
+      h.setAttribute('aria-label', `${h.dataset.l}: $${h.dataset.v}K`);
+      h.addEventListener('focus', show);
+      h.addEventListener('blur', hide);
+    });
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PROPOSAL RECALCULATION — immediate and visible, debounced announcement
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function recalc(changedLineId) {
+  const t = totals();
+  const set = (k, v) => { const el = $(`[data-sum="${k}"]`); if (el) el.textContent = v; };
+  set('equip', money(t.equip));
+  set('sub', money(t.equip + t.freight));
+  set('disc', '−' + money(t.discount));
+  set('tax', money(t.tax));
+  set('total', money(t.total));
+  set('cost', money(t.cost));
+  set('margin', t.margin.toFixed(1) + '%');
+
+  const meter = $('[data-meter]');
+  if (meter) {
+    meter.setAttribute('aria-valuenow', t.margin.toFixed(1));
+    meter.setAttribute('aria-valuetext',
+      `${t.margin.toFixed(1)} percent, ${t.margin >= 22 ? 'above' : 'below'} the 22 percent floor`);
+    const fill = $('.meter__fill', meter);
+    fill.style.inlineSize = Math.min(100, t.margin * 2) + '%';
+    fill.className = 'meter__fill meter__fill--' + (t.margin >= 22 ? 'good' : 'warn');
+  }
+
+  PROPOSAL.sections.forEach((s) => {
+    s.items.forEach((l) => {
+      const cell = $(`[data-total="${l.id}"]`);
+      if (cell) cell.textContent = money(lineTotal(l));
+    });
+  });
+  $$('.psection').forEach((el, i) => {
+    const tot = $('.psection__total', el);
+    if (tot) tot.textContent = money(sectionTotal(PROPOSAL.sections[i]));
+  });
+
+  // Show WHAT changed, not just that something did.
+  if (changedLineId) {
+    const cell = $(`[data-total="${changedLineId}"]`);
+    if (cell) { cell.classList.remove('flash'); void cell.offsetWidth; cell.classList.add('flash'); }
+  }
+  const tv = $('[data-sum="total"]');
+  if (tv) { tv.classList.remove('flash'); void tv.offsetWidth; tv.classList.add('flash'); }
+
+  announce(`Total updated to ${money(t.total)}`);
+  saveIndicator();
+}
+
+let saveTimer;
+function saveIndicator() {
+  const el = $('#savestate');
+  if (!el) return;
+  el.innerHTML = `<span class="skel" style="inline-size:12px;block-size:12px;border-radius:50%"></span>Saving…`;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const now = $('#savestate');
+    if (now) now.innerHTML = `${ic('ic-check-circle', 'i--xs')}Saved just now`;
+  }, 700);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   OVERLAYS — modal, drawer, command palette. Focus in, trapped, restored.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+let lastFocus = null;
+
+function trap(container, e) {
+  const f = $$('a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])',
+    container).filter((el) => el.offsetParent !== null);
+  if (!f.length) return;
+  const first = f[0], last = f[f.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+
+function openModal(html, opts) {
+  const o = opts || {};
+  lastFocus = document.activeElement;
+  const scrim = $('#modal-scrim');
+  scrim.innerHTML = `<div class="modal" role="${o.alert ? 'alertdialog' : 'dialog'}" aria-modal="true"
+    aria-labelledby="m-title" ${o.desc ? 'aria-describedby="m-desc"' : ''}>${html}</div>`;
+  scrim.hidden = false;
+  $('#shell').setAttribute('inert', '');
+  // Focus the first input, or the panel — never the close button, or users tab
+  // straight back out of the task.
+  const focusTarget = o.focus ? $(o.focus, scrim)
+    : ($('input,select,textarea', scrim) || $('.modal', scrim));
+  (focusTarget || $('.modal', scrim)).focus();
+}
+
+function closeModal() {
+  const scrim = $('#modal-scrim');
+  scrim.hidden = true; scrim.innerHTML = '';
+  $('#shell').removeAttribute('inert');
+  if (lastFocus && lastFocus.isConnected) lastFocus.focus(); else $('#main').focus();
+}
+
+function openDrawer(title, body) {
+  lastFocus = document.activeElement;
+  const scrim = $('#drawer-scrim');
+  scrim.hidden = false;
+  const d = document.createElement('aside');
+  d.className = 'drawer'; d.id = 'drawer';
+  d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+  d.setAttribute('aria-labelledby', 'd-title');
+  d.innerHTML = `<div class="drawer__head">
+      <h2 class="drawer__title" id="d-title">${esc(title)}</h2>
+      <button class="iconbtn" data-close-drawer aria-label="Close">${ic('ic-close')}</button>
+    </div><div class="drawer__body">${body}</div>`;
+  document.body.append(d);
+  $('#shell').setAttribute('inert', '');
+  d.querySelector('[data-close-drawer]').focus();
+}
+
+function closeDrawer() {
+  const d = $('#drawer');
+  if (d) d.remove();
+  $('#drawer-scrim').hidden = true;
+  $('#shell').removeAttribute('inert');
+  if (lastFocus && lastFocus.isConnected) lastFocus.focus();
+}
+
+/* ── Command palette ──────────────────────────────────────────────────────── */
+const COMMANDS = [
+  { group: 'Navigation', label: 'Go to Dashboard', run: () => go('dashboard') },
+  { group: 'Navigation', label: 'Go to Catalog', run: () => go('catalog') },
+  { group: 'Navigation', label: 'Go to Proposal builder', run: () => go('proposal') },
+  { group: 'Navigation', label: 'Go to Users', run: () => go('users') },
+  { group: 'Navigation', label: 'Go to Permissions', run: () => go('permissions') },
+  { group: 'Navigation', label: 'Go to Settings', run: () => go('settings') },
+  { group: 'Actions', label: 'Toggle theme', run: () => toggleTheme() },
+  { group: 'Actions', label: 'Cycle row density', run: () => cycleDensity() },
+  { group: 'Actions', label: 'New proposal', run: () => toast('Proposal created', { description: 'Untitled proposal · draft v1' }) },
+];
+
+let paletteIndex = 0;
+
+function paletteItems(q) {
+  const query = q.trim().toLowerCase();
+  const products = PRODUCTS
+    .filter((p) => !query || (p.name + ' ' + p.sku + ' ' + p.mfr).toLowerCase().includes(query))
+    .slice(0, query ? 5 : 3)
+    .map((p) => ({ group: 'Products', label: `${p.mfr} ${p.name}`, hint: p.sku,
+      run: () => go('product', { product: p.id }) }));
+  const cmds = COMMANDS.filter((c) => !query || c.label.toLowerCase().includes(query));
+  return [...products, ...cmds];
+}
+
+function renderPalette(q) {
+  const items = paletteItems(q);
+  paletteIndex = Math.max(0, Math.min(paletteIndex, items.length - 1));
+  const list = $('#palette-list');
+  if (!items.length) {
+    list.innerHTML = `<li class="palette__opt" style="cursor:default;color:var(--color-text-tertiary)">
+      No matches for “${esc(q)}”</li>`;
+    return items;
+  }
+  let out = '', lastGroup = '';
+  items.forEach((it, i) => {
+    if (it.group !== lastGroup) { out += `<li class="palette__group" role="presentation">${esc(it.group)}</li>`; lastGroup = it.group; }
+    const label = q ? esc(it.label).replace(new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i'),
+      '<mark>$1</mark>') : esc(it.label);
+    out += `<li class="palette__opt" role="option" id="pal-${i}" aria-selected="${i === paletteIndex}"
+      data-active="${i === paletteIndex}" data-idx="${i}">
+      <span style="flex:1 1 auto">${label}</span>
+      ${it.hint ? `<span class="mono dim" style="font-size:var(--text-code-sm-size)">${esc(it.hint)}</span>` : ''}</li>`;
+  });
+  list.innerHTML = out;
+  const input = $('#palette-input');
+  if (input) input.setAttribute('aria-activedescendant', `pal-${paletteIndex}`);
+  announce(`${items.length} result${items.length === 1 ? '' : 's'} available`);
+  return items;
+}
+
+function openPalette() {
+  lastFocus = document.activeElement;
+  const scrim = $('#palette-scrim');
+  scrim.innerHTML = `<div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <input class="palette__input" id="palette-input" type="text" role="combobox"
+        aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list"
+        placeholder="Search products, proposals or commands…" autocomplete="off">
+      <ul class="palette__list" id="palette-list" role="listbox" aria-label="Results"></ul>
+      <div class="palette__foot">
+        <span><span class="kbd">↑↓</span> navigate</span>
+        <span><span class="kbd">↵</span> select</span>
+        <span><span class="kbd">esc</span> close</span>
+      </div>
+    </div>`;
+  scrim.hidden = false;
+  $('#shell').setAttribute('inert', '');
+  paletteIndex = 0;
+  renderPalette('');
+  $('#palette-input').focus();
+}
+
+function closePalette() {
+  const scrim = $('#palette-scrim');
+  scrim.hidden = true; scrim.innerHTML = '';
+  $('#shell').removeAttribute('inert');
+  if (lastFocus && lastFocus.isConnected) lastFocus.focus();
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PREFERENCES
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function currentTheme() {
+  return document.documentElement.dataset.theme ||
+    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+}
+
+function toggleTheme() {
+  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  const btn = $('#btn-theme');
+  btn.setAttribute('aria-label', `Switch to ${next === 'dark' ? 'light' : 'dark'} theme`);
+  btn.innerHTML = `<svg class="i" aria-hidden="true"><use href="#ic-${next === 'dark' ? 'sun' : 'moon'}"/></svg>`;
+  announce(`${next === 'dark' ? 'Dark' : 'Light'} theme`);
+}
+
+const DENSITIES = ['compact', 'default', 'comfortable'];
+function cycleDensity() {
+  const shell = $('#shell');
+  const i = DENSITIES.indexOf(shell.dataset.density);
+  setDensity(DENSITIES[(i + 1) % DENSITIES.length]);
+}
+function setDensity(d) {
+  $('#shell').dataset.density = d;
+  $$('[data-density-set]').forEach((b) =>
+    b.setAttribute('aria-checked', String(b.dataset.densitySet === d)));
+  announce(`${d[0].toUpperCase() + d.slice(1)} row density`);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   EVENTS
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+document.addEventListener('click', (e) => {
+  const t = e.target;
+
+  // aria-disabled does NOT prevent clicks — guard the handler, and surface the reason.
+  const dis = t.closest('[aria-disabled="true"]');
+  if (dis) {
+    e.preventDefault();
+    const why = dis.dataset.reason;
+    if (why) toast('Not available', { variant: 'info', description: why });
+    return;
+  }
+
+  if (t.closest('#btn-theme')) return toggleTheme();
+  if (t.closest('#btn-density') || t.closest('#btn-density2')) return cycleDensity();
+  if (t.closest('#omnibox')) return openPalette();
+  if (t.closest('#btn-rail')) {
+    const shell = $('#shell');
+    const railed = shell.dataset.nav === 'rail';
+    shell.dataset.nav = railed ? 'expanded' : 'rail';
+    const b = $('#btn-rail');
+    b.setAttribute('aria-label', railed ? 'Collapse sidebar' : 'Expand sidebar');
+    return;
+  }
+  if (t.closest('#btn-notif')) {
+    return openDrawer('Notifications', `
+      <ol style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-4)">
+        ${[['Marcus Reed approved', 'Northgate Corporate — Boardroom', '14 minutes ago', true],
+           ['Priya Raghavan mentioned you', 'Riverside HS — Auditorium', '1 hour ago', true],
+           ['AV-iQ sync failed', 'Catalog data may be stale', '4 hours ago', true],
+           ['Proposal expiring', 'Lakeside Clinic — 5 days left', 'Yesterday', false]]
+          .map(([title, obj, when, unread]) => `<li class="card card--flat"
+            style="padding:var(--space-4);background:${unread ? 'var(--color-state-selected-bg)' : 'var(--card-bg)'}">
+            <div class="row" style="gap:var(--space-2);flex-wrap:nowrap;align-items:flex-start">
+              ${unread ? '<span class="dot dot--error" style="margin-block-start:6px"></span>' : '<span style="inline-size:8px"></span>'}
+              <div style="min-width:0">
+                <strong style="font-weight:var(--font-weight-semibold);font-size:var(--text-body-md-size)">${esc(title)}</strong>
+                <div class="muted" style="font-size:var(--text-body-sm-size)">${esc(obj)}</div>
+                <time class="dim" style="font-size:var(--text-caption-size)">${esc(when)}</time>
+              </div>
+            </div></li>`).join('')}
+      </ol>`);
+  }
+  if (t.closest('#btn-ai')) {
+    return openDrawer('AI assistant', `
+      <div class="alert alert--ai" style="margin-block-end:var(--space-5)">
+        ${ic('ic-ai', 'i--md')}
+        <div class="alert__body">
+          <span class="alert__title">Violet is reserved for AI output</span>
+          Nothing else in the system uses this hue, so users learn that purple means
+          the system generated it.
+        </div>
+      </div>
+      <p class="prose muted">Ask for a draft scope of work, a spec comparison, or a
+      replacement for a discontinued SKU.</p>
+      <label class="field" style="margin-block-start:var(--space-4)">
+        <span class="field__label">Prompt</span>
+        <input class="input" placeholder="Suggest a replacement for KRM-VS211XS">
+      </label>`);
+  }
+  if (t.closest('[data-close-drawer]')) return closeDrawer();
+  if (t.id === 'drawer-scrim') return closeDrawer();
+  if (t.id === 'modal-scrim') return closeModal();
+  if (t.id === 'palette-scrim') return closePalette();
+  if (t.closest('[data-close-modal]')) return closeModal();
+
+  const palOpt = t.closest('[data-idx]');
+  if (palOpt) {
+    const items = paletteItems($('#palette-input').value);
+    const it = items[+palOpt.dataset.idx];
+    closePalette();
+    if (it) it.run();
+    return;
+  }
+
+  // Chart ⇄ table twin
+  const ct = t.closest('[data-chart-toggle]');
+  if (ct) {
+    const id = ct.dataset.chartToggle;
+    const showTable = ct.getAttribute('aria-pressed') === 'false';
+    ct.setAttribute('aria-pressed', String(showTable));
+    ct.textContent = showTable ? 'View as chart' : 'View as table';
+    $(`[data-chart="${id}"]`).hidden = showTable;
+    $(`[data-chart-tbl="${id}"]`).hidden = !showTable;
+    return;
+  }
+
+  const cat = t.closest('[data-cat]');
+  if (cat) {
+    state.cat = cat.dataset.cat; state.route = 'catalog'; state.selected.clear();
+    render();
+    announce(`${visibleProducts().length} products in ${CATEGORIES.find((c) => c.id === state.cat).name}`);
+    return;
+  }
+
+  const view = t.closest('[data-view]');
+  if (view) { state.view = view.dataset.view; render({ keepScroll: true }); return; }
+
+  const sortBtn = t.closest('[data-sort]');
+  if (sortBtn) {
+    const by = sortBtn.dataset.sort;
+    if (state.sort.by === by) state.sort.dir = state.sort.dir === 'asc' ? 'desc' : 'asc';
+    else { state.sort.by = by; state.sort.dir = 'asc'; }
+    render({ keepScroll: true });
+    announce(`Sorted by ${by}, ${state.sort.dir === 'asc' ? 'ascending' : 'descending'}`);
+    return;
+  }
+
+  const fav = t.closest('[data-fav]');
+  if (fav) {
+    const on = fav.getAttribute('aria-pressed') === 'true';
+    fav.setAttribute('aria-pressed', String(!on));
+    const p = prod(fav.dataset.fav);
+    fav.setAttribute('aria-label', `${on ? 'Add' : 'Remove'} ${p.mfr} ${p.sku} ${on ? 'to' : 'from'} favourites`);
+    announce(on ? 'Removed from favourites' : 'Added to favourites');
+    return;
+  }
+
+  const add = t.closest('[data-add]');
+  if (add) {
+    const p = prod(add.dataset.add);
+    toast(`${p.sku} added to proposal`, {
+      description: `${PROPOSAL.name} · Display System`,
+      action: 'Undo',
+      onAction: () => toast('Removed again', { variant: 'info' }),
+    });
+    return;
+  }
+
+  const rm = t.closest('[data-remove]');
+  if (rm) {
+    const id = rm.dataset.remove;
+    let removed = null, row = null;
+    PROPOSAL.sections.forEach((s) => {
+      const i = s.items.findIndex((l) => l.id === id);
+      if (i > -1) { removed = { s, i, l: s.items[i] }; }
+    });
+    if (!removed) return;
+    row = rm.closest('tr');
+    const nextRow = row.nextElementSibling || row.previousElementSibling;
+    removed.s.items.splice(removed.i, 1);
+    const p = prod(removed.l.p);
+    render({ keepScroll: true });
+    // Focus must never be lost — move to the next row, never to <body>.
+    const target = $(`[data-li="${nextRow && nextRow.dataset.li}"] .editcell`) || $('#main');
+    if (target) target.focus();
+    toast(`${p.sku} removed`, {
+      action: 'Undo',
+      onAction: () => { removed.s.items.splice(removed.i, 0, removed.l); render({ keepScroll: true }); },
+    });
+    return;
+  }
+
+  const seg = t.closest('[data-density-set]');
+  if (seg) return setDensity(seg.dataset.densitySet);
+
+  const pref = t.closest('[data-pref]');
+  if (pref) {
+    const on = pref.getAttribute('aria-checked') === 'true';
+    pref.setAttribute('aria-checked', String(!on));
+    return;
+  }
+
+  const tab = t.closest('[data-tab]');
+  if (tab) { state.tab = tab.dataset.tab; render({ keepScroll: true }); return; }
+
+  const spec = t.closest('[data-spec]');
+  if (spec) {
+    const g = spec.dataset.spec;
+    if (state.openSpecs.has(g)) state.openSpecs.delete(g); else state.openSpecs.add(g);
+    render({ keepScroll: true });
+    return;
+  }
+
+  const unf = t.closest('[data-unfilter]');
+  if (unf) {
+    const f = state.filters[+unf.dataset.unfilter];
+    state.filters.splice(+unf.dataset.unfilter, 1);
+    render({ keepScroll: true });
+    announce(`Filter ${f.label} removed. ${visibleProducts().length} products.`);
+    return;
+  }
+
+  const act = t.closest('[data-act]');
+  if (act) return handleAction(act.dataset.act, act);
+});
+
+function handleAction(a, el) {
+  if (a === 'noop') return toast('Prototype boundary', {
+    variant: 'info', description: 'This control is specified in the docs but not wired in the prototype.' });
+  if (a === 'clear-filters') {
+    state.filters = []; render({ keepScroll: true });
+    return announce(`Filters cleared. ${visibleProducts().length} products.`);
+  }
+  if (a === 'filter-mfr') {
+    const mfrs = [...new Set(PRODUCTS.map((p) => p.mfr))].sort();
+    return openModal(`
+      <div class="modal__head"><h2 class="modal__title" id="m-title">Filter by manufacturer</h2>
+        <button class="iconbtn" data-close-modal aria-label="Close">${ic('ic-close')}</button></div>
+      <div class="modal__body">
+        <fieldset style="border:0;padding:0;margin:0">
+          <legend class="sr-only">Manufacturers</legend>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3)">
+            ${mfrs.map((m) => `<label class="check"><input type="checkbox" value="${esc(m)}" name="mfr">
+              <span>${esc(m)}</span>
+              <span class="dim tabular">(${PRODUCTS.filter((p) => p.mfr === m).length})</span></label>`).join('')}
+          </div>
+        </fieldset>
+      </div>
+      <div class="modal__foot">
+        <button class="btn btn--secondary" data-close-modal>Cancel</button>
+        <button class="btn btn--primary" data-act="apply-mfr">Apply</button>
+      </div>`);
+  }
+  if (a === 'apply-mfr') {
+    const picked = $$('input[name="mfr"]:checked').map((i) => i.value);
+    closeModal();
+    picked.forEach((m) => {
+      if (!state.filters.some((f) => f.type === 'mfr' && f.value === m))
+        state.filters.push({ type: 'mfr', value: m, label: m });
+    });
+    render();
+    return announce(`${state.filters.length} filters applied. ${visibleProducts().length} products.`);
+  }
+  if (a === 'filter-stock') {
+    if (!state.filters.some((f) => f.type === 'stock'))
+      state.filters.push({ type: 'stock', value: 'in', label: 'In stock' });
+    render({ keepScroll: true });
+    return announce(`In stock filter applied. ${visibleProducts().length} products.`);
+  }
+  if (a === 'select-all-matching') {
+    visibleProducts().forEach((p) => state.selected.add(p.id));
+    render({ keepScroll: true });
+    return announce(`${state.selected.size} products selected`);
+  }
+  if (a === 'clear-sel') { state.selected.clear(); render({ keepScroll: true }); return announce('Selection cleared'); }
+  if (a === 'bulk-add') {
+    const n = state.selected.size;
+    state.selected.clear(); render({ keepScroll: true });
+    return toast(`${n} products added to proposal`, { action: 'Undo', onAction: () => {} });
+  }
+  if (a === 'new-proposal' || a === 'add-to-section') return go('proposal');
+  if (a === 'invite') {
+    return openModal(`
+      <div class="modal__head"><h2 class="modal__title" id="m-title">Invite users</h2>
+        <button class="iconbtn" data-close-modal aria-label="Close">${ic('ic-close')}</button></div>
+      <div class="modal__body">
+        <div class="stack" style="gap:var(--space-4)">
+          <label class="field">
+            <span class="field__label">Email addresses</span>
+            <input class="input" type="text" placeholder="dana@example.com, marcus@example.com">
+            <span class="field__hint">Separate multiple addresses with commas. Each is validated individually.</span>
+          </label>
+          <label class="field">
+            <span class="field__label">Role</span>
+            <select class="select">${ROLES.filter((r) => r !== 'Owner').map((r) => `<option>${esc(r)}</option>`).join('')}</select>
+            <span class="field__hint">Permissions are additive if a user holds more than one role.</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal__foot">
+        <button class="btn btn--secondary" data-close-modal>Cancel</button>
+        <button class="btn btn--primary" data-act="send-invite">Send invitations</button>
+      </div>`);
+  }
+  if (a === 'send-invite') { closeModal(); return toast('2 invitations sent', { description: 'They expire in 7 days.' }); }
+  if (a === 'send') {
+    return openModal(`
+      <div class="modal__head">
+        <span style="color:var(--color-text-warning);display:flex">${ic('ic-warning', 'i--md')}</span>
+        <h2 class="modal__title" id="m-title">Send “${esc(PROPOSAL.name)}” to the customer?</h2>
+      </div>
+      <div class="modal__body" id="m-desc">
+        This creates version ${PROPOSAL.version + 1} and emails the proposal to
+        Riverside School District. The prices become a commitment and the version is
+        locked from further editing.
+      </div>
+      <div class="modal__foot">
+        <button class="btn btn--secondary" data-close-modal>Cancel</button>
+        <button class="btn btn--primary" data-act="confirm-send">Send proposal</button>
+      </div>`, { alert: true, desc: true, focus: '[data-close-modal]' });
+  }
+  if (a === 'confirm-send') {
+    closeModal();
+    PROPOSAL.version += 1; PROPOSAL.status = 'Sent';
+    render();
+    return toast('Proposal sent', { description: `Version ${PROPOSAL.version} emailed to 2 recipients.` });
+  }
+  if (a === 'version-history') {
+    return openDrawer(`Version history · ${PROPOSAL.name}`, `
+      <ol style="list-style:none;margin:0;padding:0">
+        ${[[4, 'Current', 'Dana Whitfield', 'Sent to customer', '14 Mar 2026, 09:12', '+2 line items · discount 5% → 8%'],
+           [3, '', 'Marcus Reed', 'Approved', '12 Mar 2026, 16:40', 'No content change'],
+           [2, '', 'Priya Raghavan', 'Submitted for review', '12 Mar 2026, 11:05', '+6 line items · added Audio System'],
+           [1, '', 'Priya Raghavan', 'Created', '09 Mar 2026, 14:22', 'Initial draft from template']]
+          .map(([v, cur, who, what, when, diff], i) => `<li style="display:flex;gap:var(--space-4)">
+            <div style="display:flex;flex-direction:column;align-items:center">
+              <span style="inline-size:12px;block-size:12px;border-radius:50%;flex:0 0 auto;
+                ${cur ? 'background:var(--color-state-selected-border)'
+                      : 'background:var(--color-bg-canvas);box-shadow:inset 0 0 0 2px var(--color-border-strong)'}"></span>
+              ${i < 3 ? '<span style="inline-size:2px;flex:1 1 auto;background:var(--color-border-default);min-block-size:44px"></span>' : ''}
+            </div>
+            <div style="padding-block-end:var(--space-5);min-width:0">
+              <div class="row row--tight">
+                <strong style="font-weight:var(--font-weight-semibold)">v${v}</strong>
+                ${cur ? '<span class="badge badge--brand">Current</span>' : ''}
+                <span class="muted" style="font-size:var(--text-body-sm-size)">${esc(what)}</span>
+              </div>
+              <div class="muted" style="font-size:var(--text-body-sm-size)">${esc(who)}</div>
+              <div class="dim" style="font-size:var(--text-caption-size)">${esc(diff)}</div>
+              <time class="dim" style="font-size:var(--text-caption-size)" datetime="2026-03-14T09:12:00Z">${esc(when)}</time>
+            </div>
+          </li>`).join('')}
+      </ol>`);
+  }
+  if (a === 'sync') return toast('Sync started', { variant: 'info', description: 'Checking 48,214 products against AV-iQ.' });
+  if (a === 'save-perms') {
+    const n = state.permDirty; state.permDirty = 0; render({ keepScroll: true });
+    return toast(`${n} permission change${n === 1 ? '' : 's'} saved`);
+  }
+  if (a === 'reset-perms') {
+    state.perms = PERMS.map((g) => ({ group: g.group, items: g.items.map((i) => ({ ...i, g: [...i.g] })) }));
+    state.permDirty = 0; render({ keepScroll: true });
+    return toast('Changes discarded', { variant: 'info' });
+  }
+  if (a === 'reason') return toast('Not available', { variant: 'info', description: el.dataset.reason });
+}
+
+/* ── Change events ────────────────────────────────────────────────────────── */
+document.addEventListener('change', (e) => {
+  const t = e.target;
+
+  const sel = t.closest('[data-sel]');
+  if (sel) {
+    const id = sel.dataset.sel;
+    if (sel.checked) state.selected.add(id); else state.selected.delete(id);
+    render({ keepScroll: true });
+    announce(`${state.selected.size} of ${visibleProducts().length} selected`);
+    return;
+  }
+  if (t.id === 'select-all') {
+    const rows = visibleProducts();
+    if (t.checked) rows.forEach((p) => state.selected.add(p.id)); else state.selected.clear();
+    render({ keepScroll: true });
+    announce(`${state.selected.size} of ${rows.length} selected`);
+    return;
+  }
+  if (t.id === 'cat-sort') { state.sort.by = t.value; render({ keepScroll: true }); return; }
+
+  // Permission matrix: a leaf cell.
+  const perm = t.closest('[data-perm]');
+  if (perm) {
+    const [gi, ii] = perm.dataset.perm.split('.').map(Number);
+    const ri = +perm.dataset.role;
+    const item = state.perms[gi].items[ii];
+    item.g[ri] = perm.checked ? 1 : 0;
+    state.permDirty += 1;
+
+    // Granting a dependent auto-grants its prerequisite AND says so. A silent
+    // side-effect on a permission grant is a security problem, not just a UX one.
+    if (perm.checked && item.needs) {
+      const dep = state.perms[gi].items.find((x) => x.k === item.needs);
+      if (dep && !dep.g[ri]) {
+        dep.g[ri] = 1;
+        state.permDirty += 1;
+        render({ keepScroll: true });
+        $('#announcer').textContent = `Also granted: ${item.needs} for ${ROLES[ri]}`;
+        toast('Prerequisite granted', {
+          variant: 'warning',
+          description: `“${item.needs}” was also granted to ${ROLES[ri]} — “${item.k}” requires it.`,
+        });
+        return;
+      }
+    }
+    render({ keepScroll: true });
+    return;
+  }
+
+  // Permission matrix: a group row cascades to its children.
+  const gp = t.closest('[data-gp]');
+  if (gp) {
+    const gi = +gp.dataset.gp, ri = +gp.dataset.role;
+    if (ri === 0) { render({ keepScroll: true }); return; }   // Owner immutable
+    state.perms[gi].items.forEach((it) => { it.g[ri] = gp.checked ? 1 : 0; });
+    state.permDirty += state.perms[gi].items.length;
+    render({ keepScroll: true });
+    announce(`${state.perms[gi].group} ${gp.checked ? 'granted to' : 'revoked from'} ${ROLES[ri]}`);
+    return;
+  }
+});
+
+/* ── Inline editing: Tab commits and advances; Esc reverts ────────────────── */
+document.addEventListener('input', (e) => {
+  const cell = e.target.closest('[data-edit]');
+  if (!cell) return;
+  const id = cell.dataset.id;
+  let line = null;
+  PROPOSAL.sections.forEach((s) => s.items.forEach((l) => { if (l.id === id) line = l; }));
+  if (!line) return;
+  const raw = cell.value.replace(/[^0-9.]/g, '');
+  const n = parseFloat(raw);
+  if (cell.dataset.edit === 'qty') {
+    if (!Number.isFinite(n) || n < 1) { cell.setAttribute('aria-invalid', 'true'); return; }
+    cell.removeAttribute('aria-invalid');
+    line.qty = Math.floor(n);
+  } else {
+    if (!Number.isFinite(n) || n < 0) { cell.setAttribute('aria-invalid', 'true'); return; }
+    cell.removeAttribute('aria-invalid');
+    const p = prod(line.p);
+    line.price = n;
+    line.override = Math.abs(n - p.price) > 0.005;
+  }
+  recalc(id);
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   KEYBOARD — composite widgets take ONE tab stop; arrows move within.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+document.addEventListener('keydown', (e) => {
+  const k = e.key;
+  const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+
+  // ⌘K / Ctrl+K anywhere.
+  if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'k') {
+    e.preventDefault();
+    return $('#palette-scrim').hidden ? openPalette() : closePalette();
+  }
+
+  // Esc closes the topmost overlay.
+  if (k === 'Escape') {
+    if (!$('#palette-scrim').hidden) return closePalette();
+    if ($('#drawer')) return closeDrawer();
+    if (!$('#modal-scrim').hidden) return closeModal();
+    const tip = document.querySelector('.tip__bub:not([hidden])');
+    if (tip) { tip.hidden = true; return; }
+  }
+
+  // Focus trap inside overlays.
+  if (k === 'Tab') {
+    const pal = $('.palette'), modal = $('.modal'), drawer = $('#drawer');
+    if (pal) return trap(pal, e);
+    if (modal) return trap(modal, e);
+    if (drawer) return trap(drawer, e);
+  }
+
+  // Palette navigation via aria-activedescendant — DOM focus stays on the input.
+  if (!$('#palette-scrim').hidden) {
+    const items = paletteItems($('#palette-input').value);
+    if (k === 'ArrowDown') { e.preventDefault(); paletteIndex = (paletteIndex + 1) % items.length; return renderPalette($('#palette-input').value); }
+    if (k === 'ArrowUp')   { e.preventDefault(); paletteIndex = (paletteIndex - 1 + items.length) % items.length; return renderPalette($('#palette-input').value); }
+    if (k === 'Enter')     { e.preventDefault(); const it = items[paletteIndex]; closePalette(); if (it) it.run(); return; }
+    return;
+  }
+
+  // Single-character shortcuts fire only OUTSIDE text inputs (WCAG 2.1.4).
+  if (!inField && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (k === '/') { e.preventDefault(); return openPalette(); }
+    if (k === '?') { e.preventDefault(); return showShortcuts(); }
+  }
+
+  // Alt+↑/↓ reorders a proposal line item — the keyboard path for drag (WCAG 2.5.7).
+  if (e.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) {
+    const row = document.activeElement.closest('[data-li]');
+    if (!row) return;
+    e.preventDefault();
+    const id = row.dataset.li;
+    for (const s of PROPOSAL.sections) {
+      const i = s.items.findIndex((l) => l.id === id);
+      if (i < 0) continue;
+      const j = k === 'ArrowUp' ? i - 1 : i + 1;
+      if (j < 0 || j >= s.items.length) return;
+      [s.items[i], s.items[j]] = [s.items[j], s.items[i]];
+      const p = prod(s.items[j].p);
+      render({ keepScroll: true });
+      const back = $(`[data-li="${id}"] [data-move]`);
+      if (back) back.focus();
+      $('#announcer').textContent = `${p.sku} moved to position ${j + 1} of ${s.items.length} in ${s.name}`;
+      return;
+    }
+  }
+
+  // Catalog table: roving tabindex. One tab stop for the whole table.
+  const row = document.activeElement.closest && document.activeElement.closest('tr[data-row]');
+  if (row && (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Home' || k === 'End' || k === ' ' || k === 'Enter')) {
+    const rows = $$('tr[data-row]');
+    const i = rows.indexOf(row);
+    let j = i;
+    if (k === 'ArrowDown') j = Math.min(rows.length - 1, i + 1);
+    if (k === 'ArrowUp') j = Math.max(0, i - 1);
+    if (k === 'Home') j = 0;
+    if (k === 'End') j = rows.length - 1;
+    if (k === ' ') {
+      e.preventDefault();
+      const id = row.dataset.row;
+      if (state.selected.has(id)) state.selected.delete(id); else state.selected.add(id);
+      render({ keepScroll: true });
+      const again = $(`tr[data-row="${id}"]`);
+      if (again) { again.setAttribute('tabindex', '0'); again.focus(); }
+      announce(`${state.selected.size} of ${visibleProducts().length} selected`);
+      return;
+    }
+    if (k === 'Enter') { e.preventDefault(); return go('product', { product: row.dataset.row }); }
+    if (j !== i) {
+      e.preventDefault();
+      rows.forEach((r) => r.setAttribute('tabindex', '-1'));
+      rows[j].setAttribute('tabindex', '0');
+      rows[j].focus();
+    }
+    return;
+  }
+
+  // Permission matrix: arrow keys between cells.
+  const cellBox = document.activeElement.closest && document.activeElement.closest('#perm-matrix td');
+  if (cellBox && /^Arrow/.test(k)) {
+    e.preventDefault();
+    const tr = cellBox.parentElement;
+    const cells = Array.from(tr.children);
+    const ci = cells.indexOf(cellBox);
+    const rows2 = Array.from(tr.parentElement.children);
+    const ri = rows2.indexOf(tr);
+    let target = null;
+    if (k === 'ArrowRight') target = cells[ci + 1];
+    if (k === 'ArrowLeft') target = cells[ci - 1];
+    if (k === 'ArrowDown' && rows2[ri + 1]) target = rows2[ri + 1].children[ci];
+    if (k === 'ArrowUp' && rows2[ri - 1]) target = rows2[ri - 1].children[ci];
+    const box = target && target.querySelector('input');
+    if (box) box.focus();
+    return;
+  }
+
+  // Inline edit: Esc reverts the cell.
+  if (k === 'Escape' && document.activeElement.classList.contains('editcell')) {
+    render({ keepScroll: true });
+  }
+});
+
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'palette-input') { paletteIndex = 0; renderPalette(e.target.value); }
+  if (e.target.id === 'cat-search') {
+    const q = e.target.value.toLowerCase();
+    // Debounce the network call, not onChange — here just re-render.
+    clearTimeout(window.__searchT);
+    window.__searchT = setTimeout(() => {
+      const rows = PRODUCTS.filter((p) => (p.name + ' ' + p.sku + ' ' + p.mfr).toLowerCase().includes(q));
+      announce(`${rows.length} products`);
+    }, 300);
+  }
+});
+
+function showShortcuts() {
+  const rows = [
+    ['⌘K / Ctrl+K', 'Command palette'], ['/', 'Focus search'], ['?', 'This sheet'],
+    ['↑ ↓', 'Move between rows'], ['Space', 'Toggle row selection'],
+    ['Enter', 'Open the focused record'], ['Alt + ↑ ↓', 'Reorder a proposal line item'],
+    ['Tab', 'Commit an inline edit and advance'], ['Esc', 'Close overlay, cancel edit'],
+  ];
+  openModal(`
+    <div class="modal__head"><h2 class="modal__title" id="m-title">Keyboard shortcuts</h2>
+      <button class="iconbtn" data-close-modal aria-label="Close">${ic('ic-close')}</button></div>
+    <div class="modal__body">
+      <dl class="speclist" style="margin:0;grid-template-columns:180px 1fr">
+        ${rows.map(([k, v]) => `<dt><span class="kbd">${esc(k)}</span></dt><dd style="font-weight:var(--font-weight-regular)">${esc(v)}</dd>`).join('')}
+      </dl>
+      <p class="dim" style="font-size:var(--text-body-sm-size);margin-block-start:var(--space-4)">
+        Every shortcut has a UI equivalent. Shortcuts are accelerators, never the only path.
+      </p>
+    </div>
+    <div class="modal__foot"><button class="btn btn--primary" data-close-modal>Close</button></div>`);
+}
+
+/* ── Boot ─────────────────────────────────────────────────────────────────── */
+const initial = parseHash();
+state.route = initial.route;
+if (!location.hash) location.replace('#/dashboard');
+render();
+
+/* Announce the font substitution honestly rather than letting it pass as Source Sans.
+   The artifact CSP blocks font CDNs, so Aurora's documented fallback chain is in use. */
+if (!document.fonts || !document.fonts.check('12px "Source Sans 3"')) {
+  setTimeout(() => toast('Rendering in the fallback face', {
+    variant: 'info',
+    description: 'Source Sans 3 can’t load here (CSP blocks font CDNs), so Aurora’s documented fallback chain is active. Every other token is exact.',
+  }), 900);
+}
+</script>

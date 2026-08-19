@@ -1,0 +1,240 @@
+# Estimates — Backend Server
+
+A Python **FastAPI** backend for the Aurora **Estimates** prototype
+(`../Estimates.html`). It is a faithful reimplementation of the prototype's data
+model and business logic on a real, persistent server.
+
+The prototype's own header says its backend seams are the data constants at the top
+of its first `<script>` block — `PRODUCTS`, `PROPOSAL`, `USERS`, `ROLES`, `PERMS`,
+`CATEGORIES`, `COMPANY_TAX`, `CATALOG_SETTINGS`, `PROPOSAL_DEFAULTS`, and the rest.
+Every one of those is a table, config record or endpoint here, seeded with the exact
+same values, and the pricing/tax/profit maths is a line-for-line port of the
+prototype's `pricingTotals` / `profitTotals`.
+
+---
+
+## Quick start
+
+```bash
+cd backend
+python -m venv .venv
+# Windows (PowerShell):  .venv\Scripts\Activate.ps1
+# macOS/Linux:           source .venv/bin/activate
+pip install -r requirements.txt
+python run.py
+```
+
+Then open:
+
+- **The app (integrated frontend):** http://127.0.0.1:8000/app/
+- **Interactive API docs (Swagger):** http://127.0.0.1:8000/docs
+- **ReDoc:** http://127.0.0.1:8000/redoc
+
+Sign in with any seeded account (e.g. `preetham@riversideav.com`) and any password —
+the prototype's auth is a front-end gate, not real security. On first run an SQLite
+database (`estimates.db`) is created and seeded from the prototype constants. Delete
+the file to reseed.
+
+> Tested on Python 3.11–3.14. Requirements use version floors so pip resolves
+> wheels for your interpreter.
+
+---
+
+## Integrated frontend (`/app`)
+
+The Aurora prototype (`Estimates.html` + `tokens.css` + `styles.css`) is bundled
+under `backend/frontend/` and served by FastAPI at **`/app/`** (same origin, so no
+CORS in the browser). It is wired to the API by one added file, `integration.js`,
+loaded last — the app's own 10 000 lines are untouched apart from a single
+`<script>` include.
+
+How the wiring works — two hooks, zero forks of the app logic:
+
+- **Hydrate.** On sign-in, `integration.js` fetches every collection from the API
+  (`/catalog/*`, `/clients`, `/settings/*`, `/proposals/full`) and fills the
+  prototype's in-memory stores (`PRODUCTS`, `CATEGORIES`, `PROPOSALS`,
+  `PROPOSAL_RECORDS`, `USERS`, `CLIENTS`/`LOCATIONS`, `SUPPLIERS`, `COMPANY_DATA`,
+  `COMPANY_TAX`, `CATALOG_SETTINGS`, `PROPOSAL_DEFAULTS`, `GROUP_PERMS`) in place,
+  then re-renders. These are exactly the "data seams" the prototype's header names.
+- **Mirror.** `render()` is wrapped so that after any change the app makes, a
+  debounced diff pushes just the changed section back to the API — proposals
+  (`PUT /proposals/sync`), settings, users, clients, company catalog items and
+  group permissions. One hook captures every mutation (add/edit/delete a proposal,
+  edit line items, change tax, edit a group's permissions…), so changes **survive a
+  reload**.
+
+Fail-safe: if the backend is unreachable, hydrate fails and mirroring stays off, so
+the app runs on its in-memory seed exactly as the standalone prototype did and never
+overwrites the backend with seed data.
+
+Verified end-to-end in a browser: create → edit line item → reload (persists) →
+delete (reconciles), plus settings changes; `#328` (the worked example) totals
+**\$64,452.96** identically on both sides.
+
+> The bundle is a copy — your original files in `…/av-catalog-design-system/prototype`
+> are untouched. To re-bundle after editing them, copy the three files into
+> `backend/frontend/` (renaming `Estimates.html` → `index.html`) and keep the
+> `integration.js` include line.
+
+## Architecture
+
+```
+backend/
+  run.py                 # dev launcher (uvicorn, autoreload)
+  requirements.txt
+  frontend/              # the integrated app, served at /app
+    index.html           #   the Aurora prototype (was Estimates.html) + integration <script>
+    tokens.css           #   Aurora design tokens (verbatim)
+    styles.css           #   application CSS (verbatim)
+    integration.js       #   hydrate + mirror layer (the only added file)
+  app/
+    main.py              # FastAPI app, CORS, router wiring, startup seed
+    config.py            # settings (env-overridable, ESTIMATES_ prefix)
+    database.py          # SQLAlchemy engine / session / Base
+    models.py            # ORM tables
+    schemas.py           # Pydantic request/response models
+    constants.py         # fixed vocabularies transcribed from the prototype
+    seed_data.py         # seed ROWS (products, clients, users, proposals…)
+    seed.py              # populates an empty DB
+    records.py           # builder-shape factories + permission derivation
+    pricing.py           # totals / tax / profit engine (port of pricingTotals)
+    services.py          # product resolution, pricing bridge, serialisers
+    aviq.py              # AV-iQ live catalog client (server-side proxy)
+    routers/
+      meta.py            # reference lists + cover images
+      auth.py            # session / "signed in as"
+      catalog.py         # company catalog, products, suppliers, brands
+      aviq_proxy.py      # live AV-iQ proxy endpoints
+      clients.py         # clients & locations
+      proposals.py       # index + builder (areas, items, pricing, status, history)
+      users.py           # Settings › Users, User Groups, permissions
+      settings.py        # Settings › Tax, Catalog, Proposals, Company, Profile
+```
+
+**Why proposals store a JSON `record`.** The prototype's builder edits one deeply
+nested object per proposal (`PROPOSAL_RECORDS`): areas → options → line items →
+attached children, plus pricing buckets, tax, description, terms and history. That
+object *is* the proposal, so the `proposals` table keeps the list/sort columns
+relationally (id, title, customer, owner, status, dates, value) **and** the whole
+builder record as a JSON column. Totals are always recomputed from the record by
+the pricing engine, so the index and the builder can never disagree about a total.
+
+---
+
+## The three sections, mapped to the API
+
+### 1 · Catalog
+
+Company catalog (**Custom Parts**, **Labor**, **Fees** — the `co-*` categories)
+sits ahead of the AV-iQ tree, exactly as in the UI. Each product carries computed
+pricing (`msrp` / `cost` / `sell` / `profitPct`) derived the way `pricing(p)` does:
+`cost = msrp × 0.715`, and `sell` is either MSRP (house default) or a markup from
+cost when Settings › Catalog is set to `markup`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/catalog/categories` | Category roots (company first, then AV-iQ) |
+| GET | `/catalog/products` | Products, filter by `cat`, `q`, `band`, `stock`, `company` |
+| GET | `/catalog/products/{id}` | One product with computed pricing |
+| POST | `/catalog/products` | Create a company item (Custom Part / Labor / Fee) |
+| PATCH | `/catalog/products/{id}` | Edit an item |
+| DELETE | `/catalog/products/{id}` | Remove an item |
+| GET | `/catalog/suppliers` | Supplier directory (price tiers / API accounts) |
+| GET | `/catalog/brands` | Distinct manufacturers with counts |
+| GET | `/catalog/price-bands`, `/catalog/stock-status` | Reference |
+
+**Live AV-iQ proxy** (optional; solves the prototype's mixed-content problem and
+keeps credentials server-side):
+
+| Method | Path | AV-iQ call |
+|---|---|---|
+| GET | `/aviq/status` | is the proxy configured |
+| GET | `/aviq/categories?tier=tier1&idList=` | `getcategoriesjson` |
+| GET | `/aviq/brands?categoryId=` | `getmanufacturersjson` |
+| GET | `/aviq/products?option=&id=&keyword=&page=&pageSize=` | `getproductsjson` |
+| GET | `/aviq/products/{aviqId}` | product detail (core + images + specs + features + relations) |
+
+### 2 · Proposals
+
+The index (list with the prototype's filters and sorts) and the builder.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/proposals` | Index. Filters: `tab` (all/progress/won), `status`, `owner`, `q`, `mine`, `hideClosed`, `dateType`+`from`/`to`; `sort` = mine/modified/value/number |
+| POST | `/proposals` | Create a proposal (optionally attach a `client`) |
+| GET | `/proposals/{id}` | Full record + `totals` + `profit` |
+| PATCH | `/proposals/{id}` | Patch record and/or identity fields; recomputes value |
+| DELETE | `/proposals/{id}` | Delete |
+| POST | `/proposals/{id}/clone` | Clone (history starts with a `Cloned` entry) |
+| POST | `/proposals/{id}/status` | Transition status; writes a history milestone |
+| GET | `/proposals/{id}/history` | The event log |
+| GET | `/proposals/{id}/totals` | Totals + profit only |
+| POST | `/proposals/{id}/areas` · DELETE `/…/areas/{aid}` | Add / remove an area |
+| POST | `/proposals/{id}/areas/{aid}/items` | Add a line item (any catalog product) |
+| PATCH | `/proposals/{id}/items/{iid}` · DELETE `/…/items/{iid}` | Edit / remove a line |
+| PUT | `/proposals/{id}/pricing` | Replace the pricing block (per-bucket discount + tax) |
+
+**Pricing rules (ported exactly):** three buckets — parts / labor / fees — chosen
+by a product's catalog category (`co-labor`→labor, `co-fees`→fees, else parts). A
+line is `qty × sell`; attachments are one level deep and each counts on its own.
+Only an area's **selected option** is quoted. Per-bucket discount is `pct` or
+`fixed`, clamped to `[0, gross]`; **labor is never bucket-discounted**. Tax applies
+to each taxed bucket's **net** (post-discount). Profit revenue is net (tax
+excluded), cost is `unitCost × qty` with `unitCost = cost or msrp × 0.715`.
+
+### 3 · Settings
+
+The prototype's one scrolling Settings page — My Profile, Users, User Groups, Sales
+Tax, Catalog, Proposals.
+
+| Method | Path | Section |
+|---|---|---|
+| GET/PUT | `/settings/tax` | Sales Tax (`basis` client/company/manual, `rate`, `on.{parts,labor,fees}`, `states`) |
+| GET/PUT | `/settings/catalog` | Catalog (`industries`, `brands`, `sellBasis` msrp/markup, `markup`) |
+| GET/PUT | `/settings/proposals` | Proposal defaults (`expiry`, warnings, `pdfSize`, `noPageBreaks`) |
+| GET/PUT | `/settings/company` | Company name / address / logo |
+| GET/PUT | `/settings/profile` | My Profile (current user) |
+| GET | `/settings/users` | Directory (role, group, owned-proposal count) |
+| POST | `/settings/users` | Invite |
+| PATCH | `/settings/users/{id}` | Edit |
+| POST | `/settings/users/{id}/group?group=` | Change User Group |
+| DELETE | `/settings/users/{id}` | Remove |
+| GET | `/settings/groups` | The five groups with permission counts + members |
+| GET | `/settings/groups/{group}` | One group's permission set |
+| PUT | `/settings/groups/{group}/perms` | Set permissions (child/lock invariants enforced) |
+| POST | `/settings/groups/{group}/restore` | Restore shipped defaults |
+| GET | `/settings/permissions/matrix` | Legacy role×permission matrix (`#/permissions`) |
+
+**Permission model:** permissions live per **group**, not per person — a user has a
+group and the group has the set (the prototype's single source of truth). Two
+invariants are enforced on every write: locked rows stay on, and a child permission
+cannot be on while its parent is off (`normalise_perms`).
+
+### Cross-cutting
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/meta` | Every reference list in one call (roles, statuses, expiry options, area presets, tax bases, PDF sizes, states, permission rows…) |
+| GET | `/meta/cover-images?client=` | Cover-image library (dealer + licensed stock) |
+| GET | `/meta/defaults` | House description + standard terms a new proposal starts from |
+| GET/POST | `/clients`, `/clients/{id}` | Clients (person or company) |
+| GET/POST | `/clients/{id}/locations` | A client's sites |
+| POST | `/auth/login`, `/auth/logout`, GET `/auth/session` | Session |
+
+---
+
+## Auth note
+
+The prototype has no real authentication — a "session" is just *who is signed in*,
+defaulting to the seeded `Preetham Mendon`. This backend mirrors that: `/auth/login`
+picks the acting user by email, and any endpoint can be driven as a specific user
+with an `X-User-Email` header. **This is a stand-in, not real security** — put
+tokens/OIDC in front of it before any real deployment. Prohibited-by-policy actions
+(entering credentials, real payments, etc.) are out of scope for this prototype
+backend.
+
+## Configuration
+
+All settings are environment-overridable with the `ESTIMATES_` prefix (see
+`.env.example`) — database URL, seeding, CORS origins, and the AV-iQ proxy
+credentials/toggle.
