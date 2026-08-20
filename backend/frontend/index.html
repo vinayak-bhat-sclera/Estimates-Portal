@@ -423,15 +423,20 @@ const HISTORY = {};
 
      doc      a document existed then, so it can be downloaded
      restore  the proposal can be put back to how it looked then
-     link     the client link that was live at that moment
 
-   Not the same three on every event, and the differences are the point. Set Draft
+   Two affordances, not three. The client link used to be a third, hung on the
+   newest submission only — it was the one control here that did not act on the
+   moment it sat beside, and one entry in the log carrying an extra button that no
+   other entry could ever carry read as a rendering fault rather than a rule.
+   Copying the link is a thing you do to a PROPOSAL, so it belongs where the other
+   proposal-level actions are, not in its history.
+
+   Not the same two on every event, and the differences are the point. Set Draft
    produces no document — it takes one back — so it carries nothing. Accepted can be
    downloaded but not restored TO: the customer accepted a specific set of prices,
    and rolling the proposal back to that moment would quietly reopen a closed
-   agreement. Only Submitted is all three, and only the LATEST submission still has
-   a live client link — an older one points at a version the customer can no longer
-   be sent to. */
+   agreement. Submitted carries both, which is what makes every submission a place
+   the proposal can be returned to. */
 const MILESTONES = {
   'Created':          {},
   /* A clone's first entry instead of Created, and its detail names the proposal it
@@ -442,9 +447,21 @@ const MILESTONES = {
      coloured. The client is; the two look different because they are. */
   'Location Assigned': {},
   'Line Items Added': {},
-  'Saved':            { doc: true, restore: true },
+  /* No 'Saved'. Saving is not a milestone — it is what the app does continuously
+     while a proposal is being worked on, and a log that recorded it said nothing
+     about the proposal that the entries around it did not already say. What is
+     worth keeping is the moments the proposal was PUT somewhere: sent to a client,
+     answered, taken back. The header's own "Saved just now" indicator is where
+     saving belongs, and it is still there. */
   'Set Draft':        {},
   'Submitted':        { doc: true, restore: true, detail: 'Mark as submitted' },
+  /* Written by a revert, and carrying the same two actions as the submission it
+     restored — because it is now the proposal's current state, and a revert made
+     in error has to be recoverable the same way everything else here is. Its
+     detail names the moment it went back TO; the moment it happened is already in
+     the left-hand column, and printing a time twice on one row invites the reader
+     to work out which of the two the buttons act on. */
+  'Reverted':         { doc: true, restore: true },
   'Changes Required': { doc: true, restore: true, detail: 'Client requested changes' },
   'Accepted':         { doc: true, mood: 'success' },
   'Expired':          { detail: 'No response from the client' },
@@ -531,12 +548,12 @@ function proposalHistory(id, record) {
         `${rec.areas.length === 1 ? 'area' : 'areas'}` }));
   }
 
-  /* An unsubmitted draft stops here: it has been saved and not sent, and inventing
-     submissions for it would contradict the status the index reports. */
-  if (p.status === 'draft') {
-    out.push(milestone('Saved', p.owner, stampAt(p.created, step(5, 40)), { detail: 'Draft' }));
-    return out;
-  }
+  /* An unsubmitted draft stops here. Inventing submissions for it would contradict
+     the status the index reports, and there is no closing entry to add either: a
+     draft has not been put anywhere, which is the whole of what its history has to
+     say. It carries no document and no revision to go back to, correctly — nothing
+     has been sent to anyone yet. */
+  if (p.status === 'draft') return out;
 
   /* The revision loop. Each round is a submission taken back, changed and sent
      again — the pattern every one of these proposals actually went through, and
@@ -1868,8 +1885,127 @@ function buildProposalRecord(row) {
      the builder appends to this as the proposal is edited, and writing through to
      the seeded constant would rewrite history for every future reload. */
   rec.history = proposalHistory(row.id, rec).slice();
+  /* Last of all, because it reads the finished record. Every entry in the log that
+     claims a document existed gets the proposal that document was OF. */
+  seedSnapshots(rec, row);
 
   return rec;
+}
+
+/* ── Revision snapshots ───────────────────────────────────────────────────────
+   What Revert actually restores. An entry saying a document existed at a moment is
+   only telling the truth if that document is still here, so every event carrying
+   `doc` also carries `snap`: the whole proposal as it stood the instant that event
+   was written. Reverting is then a swap, not a re-derivation — the client, the
+   site, the cover, the description, the terms, every area, every option, every
+   line and every price go back together, because they were saved together.
+
+   The snapshot is every field of the record EXCEPT its history. Excluding the log
+   is not tidiness. A snapshot containing the log would contain the snapshots inside
+   the log, and the record would roughly square in size on every save until the tab
+   ran out of memory. It is also the right reading of a revert: going back to
+   Tuesday's proposal does not un-happen Wednesday. The timeline is the one thing
+   here that only ever grows, which is exactly what makes it trustworthy.
+
+   The row's status rides along beside the record, because the status belongs to the
+   proposal rather than to the index. Reverting to a submission and being left
+   sitting on Accepted would leave the list and the proposal disagreeing about what
+   stage this thing had reached. */
+
+const SNAPSHOT_SKIP = ['history'];
+
+/* JSON, not structuredClone. A record is ids, numbers, strings and plain objects by
+   construction — there is nothing in it JSON cannot carry — and going through JSON
+   is the cheap proof of that: the day someone puts a Date or a Map on a proposal,
+   this is where it surfaces, rather than three reverts later. */
+const deepCopy = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+
+function snapshotRecord(rec, status) {
+  const out = {};
+  Object.keys(rec).forEach((k) => {
+    if (SNAPSHOT_SKIP.indexOf(k) < 0) out[k] = deepCopy(rec[k]);
+  });
+  return { rec: out, status: status == null ? null : status };
+}
+
+/* IN PLACE. PROPOSAL_RECORDS hands the same object to the builder, the index total
+   and every open menu; replacing it would leave all three reading a record the app
+   has stopped writing to. Keys absent from the snapshot are deleted rather than
+   left behind, or a field added after that revision would survive a revert past the
+   point it was added. */
+function applySnapshot(rec, snap) {
+  Object.keys(rec).forEach((k) => {
+    if (SNAPSHOT_SKIP.indexOf(k) < 0 && !(k in snap.rec)) delete rec[k];
+  });
+  Object.keys(snap.rec).forEach((k) => { rec[k] = deepCopy(snap.rec[k]); });
+}
+
+/* Whether the proposal has moved since a snapshot was taken. Both sides are built
+   by the same function walking Object.keys of the same record, so key order matches
+   and string comparison is sound — this is not a general-purpose deep equal and is
+   not used as one. */
+function sameSnapshot(a, b) {
+  return !!a && !!b && JSON.stringify(a.rec) === JSON.stringify(b.rec);
+}
+
+/* Snapshots for a SEEDED proposal, whose earlier revisions were never recorded —
+   the history is generated from the row, and the record is a single current state
+   with no versions behind it.
+
+   Reconstructed rather than faked flat. Handing every entry the same snapshot would
+   make Revert a button that provably does nothing, which is worse than not shipping
+   it; so the earlier a submission is, the less of the proposal it had. Items and
+   areas accumulate towards what is there now, and prices come down towards it,
+   which is the shape of an actual revision round: the first quote is fuller and
+   dearer than the one that eventually got signed.
+
+   Deterministic from the proposal number, like everything else generated here, so a
+   history does not reshuffle between reloads. The NEWEST document-bearing entry
+   gets the real current state — that one is not a reconstruction, and reverting to
+   it correctly changes nothing. */
+function seedSnapshots(rec, row) {
+  const docs = rec.history.filter((e) => e.doc);
+  if (!docs.length) return;
+  const full = snapshotRecord(rec, row.status);
+  docs.forEach((e, k) => {
+    e.snap = k === docs.length - 1 ? deepCopy(full)
+      : earlierRevision(full, (k + 1) / docs.length, row.id * 7919 + k);
+  });
+}
+
+function earlierRevision(full, f, seed) {
+  const snap = deepCopy(full);
+  const rnd = seededRandom(seed);
+  /* At least one of whatever it is. A revision with no areas at all is not an
+     earlier draft of this proposal, it is a different document. */
+  const keep = (arr) => arr.slice(0, Math.max(1, Math.ceil(arr.length * f)));
+
+  snap.rec.areas = keep(snap.rec.areas || []).map((a) => {
+    a.options = (a.options || []).map((o) => Object.assign(o, { items: keep(o.items || []) }));
+    /* The stored index can now point past the end of a trimmed option list. */
+    if (a.option >= a.options.length) a.option = 0;
+    return a;
+  });
+
+  /* Priced higher then than now, by a margin that closes as the revisions approach
+     the current one. Attached lines move with their parent — they are quoted as
+     part of it, so a revision where the bracket held its price while the screen
+     dropped would be a rounding artefact, not a negotiation. */
+  const lift = 1 + (1 - f) * (0.04 + rnd() * 0.08);
+  const reprice = (items) => (items || []).forEach((it) => {
+    if (typeof it.sell === 'number') it.sell = Math.round(it.sell * lift * 100) / 100;
+    reprice(it.children);
+  });
+  snap.rec.areas.forEach((a) => a.options.forEach((o) => reprice(o.items)));
+
+  /* A discount is the end of a negotiation rather than the start of one, so the
+     early revisions do not carry it yet. */
+  if (f < 0.6 && snap.rec.pricing && snap.rec.pricing.discount) {
+    Object.keys(snap.rec.pricing.discount).forEach((b) => {
+      snap.rec.pricing.discount[b] = { mode: 'fixed', value: 0 };
+    });
+  }
+  return snap;
 }
 
 /* ── Creating ─────────────────────────────────────────────────────────────────
@@ -2607,9 +2743,24 @@ function pathCategories() {
 
 const currentChildren = () => levelList(state.path);
 
+/* A seed category — 'displays', 'audio' — as opposed to an AV-iQ one. The two id
+   spaces cannot collide: AV-iQ's are numeric and these are words, which is what
+   makes a path safe to read this way rather than by asking what the catalog is
+   currently connected to. */
+const isSeedCat = (id) => CATEGORIES.some((c) => c.id !== 'all' && c.id === id);
+
 /* Three ids deep is a tier-3 category, which is where AV-iQ products live. A company
-   category has no sub-tiers, so one level in is already its products. */
-const atProducts = () => (isCompanyCat(state.path[0]) ? state.path.length >= 1 : state.path.length >= 3);
+   category has no sub-tiers, so one level in is already its products.
+
+   And neither does a SEED category. The seed set is flat — every product carries a
+   `cat` naming one of the six — so demanding three levels of it meant clicking
+   Displays with no connection to AV-iQ waited forever on a tier-2 fetch that
+   ensureCatalogLevel() correctly refuses to make while offline. The page sat on
+   loading skeletons with nothing coming, which is how the catalog "did not load"
+   even though every one of its rows was already in the document. */
+const atProducts = () => (isCompanyCat(state.path[0]) || isSeedCat(state.path[0])
+  ? state.path.length >= 1
+  : state.path.length >= 3);
 
 const brandId = (name) => (CATALOG.brands.find((b) => b.name === name) || {}).id;
 
@@ -2640,7 +2791,11 @@ function visibleProducts() {
   const scoped = (atProducts() && !q && !isCompanyCat(state.path[0]))
     ? CATALOG.scopeMembers.get(`t3:${state.path[2]}`)
     : null;
-  const coScope = (atProducts() && !q && isCompanyCat(state.path[0])) ? state.path[0] : null;
+  /* Company lines and seed products are both scoped by the `cat` they carry, because
+     both trees are one level deep and hold their membership on the product rather
+     than in a request that returned it. */
+  const coScope = (atProducts() && !q &&
+    (isCompanyCat(state.path[0]) || isSeedCat(state.path[0]))) ? state.path[0] : null;
   return catalogRows().filter((p) => {
     if (coScope && p.cat !== coScope) return false;
     if (scoped && !scoped.has(p.id)) return false;
@@ -2917,7 +3072,23 @@ function viewCatalog() {
 
   let body;
 
-  if (CATALOG.error) {
+  /* A failed AV-iQ call used to replace this entire page with an error, and that
+     was the wrong shape of answer. Every other reader of the catalog already falls
+     back to the seed set when CATALOG.live is false — catalogCats(), catalogRows()
+     and catalogBrands() all do — and the filter bar already says "seed data" where
+     it would otherwise say "AV-iQ". Blanking the page threw away a working catalog
+     in order to report that a better one was unavailable, and took with it the
+     ability to put a line on a proposal at all, which is what the catalog is FOR.
+
+     Opening this file over file:// does exactly that on every load: the API is
+     plain http on port 9100, so the browser blocks it before it leaves the page.
+
+     So the error is a notice ABOVE the catalog rather than instead of it — the same
+     treatment the product page has always given a failed fetch. The full-page
+     version is kept for the case it was actually written for: nothing to show. */
+  const nothingToShow = !catalogCats().length && !catalogRows().length;
+
+  if (CATALOG.error && nothingToShow) {
     body = `<div class="empty">
       <div class="empty__art" style="color:var(--color-text-error)">${ic('ic-error', 'i--2xl')}</div>
       <h2 class="empty__title">Could not load the catalog</h2>
@@ -2997,6 +3168,20 @@ function viewCatalog() {
     </section>`;
   }
 
+  /* Says what is missing, what is being shown instead, and how to try again — in
+     that order, because "these are seed products" is the part that changes what the
+     reader should trust on this page. Not dismissible: it describes a condition
+     that is still true after it is closed, and the seed rows stay in front of the
+     reader either way. */
+  const notice = CATALOG.error && !nothingToShow ? `
+    <div class="alert alert--warning" style="margin-block-end:var(--space-5)">
+      <div class="alert__body">
+        <span class="alert__title">Showing seed data — the live catalog is unavailable</span>
+        ${esc(CATALOG.error)}
+      </div>
+      <button class="btn btn--sm btn--secondary" data-act="retry-catalog">Try again</button>
+    </div>` : '';
+
   return `
   <header class="cathead">
     <div class="cathead__main">
@@ -3012,6 +3197,7 @@ function viewCatalog() {
   </header>
 
   <div class="view">
+    ${notice}
     <!-- Above the filters, not below: it is the reason this page is open. -->
     ${pickBar()}
     <!-- Filters and brand chips narrow products, so they only appear where products
@@ -3568,6 +3754,15 @@ function proposalFilters() {
     ${filterMenu('p-date', 'Date', date)}
     ${filterMenu('p-more', 'More', more)}
 
+    <!-- Only once something is applied. It sits at the end of the filters it
+         clears, in the ghost weight the catalog's Clear all uses — same control,
+         same job, so it is the same button. Not in a menu: clearing crosses all
+         four of them, and a control that undoes the whole row belongs beside the
+         row rather than inside one of its parts. -->
+    ${anyProposalFilter()
+      ? `<button class="btn btn--sm btn--ghost" data-act="clear-proposal-filters">Clear all</button>`
+      : ''}
+
     <!-- Sort belongs with the filters because it is the same KIND of thing: both
          are how the reader has asked to see the list. It used to sit on the line
          below, opposite the result count — which made that line half statement and
@@ -3784,10 +3979,29 @@ const currentActor = () => (session.user && session.user.n) || ME;
    was seeded — otherwise the newest entry in the timeline would be the only one
    without them, and it would look like the feature had stopped working. */
 function logNewProposal(event, detail, tone) {
+  const rec = openDraft();
   const e = milestone(event, currentActor(), nowStamp());
   if (detail) e.detail = detail;
   if (tone) e.tone = tone;
-  openDraft().history.push(e);
+  /* Taken HERE rather than at the twenty-odd call sites, for the same reason the
+     download button is decided by the milestone rather than by the caller: an event
+     that says a document existed and cannot produce it is the one failure this
+     whole arrangement exists to make impossible. Whatever the milestone table says
+     carries a document, carries the proposal that document was of.
+
+     Before the push, so the record being copied is the proposal at the moment the
+     event describes. `history` is skipped by the snapshot either way — this is
+     about the state, not about the log. */
+  if (e.doc) e.snap = snapshotRecord(rec, loggedStatus());
+  rec.history.push(e);
+}
+
+/* The status to record beside a snapshot. Every proposal has a row, but the blank
+   record is reachable for a beat before one exists, and a missing row means "no
+   status was recorded" rather than any particular status. */
+function loggedStatus() {
+  const row = PROPOSALS.find((p) => p.id === state.editing);
+  return row ? row.status : null;
 }
 
 function expiryLabel() {
@@ -5056,13 +5270,6 @@ function historyModal() {
   const rec = proposalRecord(id);
   const events = rec ? rec.history : proposalHistory(id);
 
-  /* The client link belongs to the submission that is still live — the most recent
-     one — and to no earlier version, because an older link points at a proposal the
-     customer can no longer be sent to. Worked out HERE rather than stored on the
-     event, so submitting again moves the link instead of leaving two of them. */
-  let live = -1;
-  events.forEach((e, i) => { if (e.event === 'Submitted') live = i; });
-
   const body = events.length
     ? `<ol class="timeline">${events.map((e, i) => `
         <li class="tl">
@@ -5076,20 +5283,24 @@ function historyModal() {
             <div class="tl__head">
               <span class="tl__event ${e.mood ? `tl__event--${e.mood}` : ''}"
                 >${esc(e.event)}</span>
-              <!-- Each action is here because THIS event supports it, not because
-                   the event has a document. Accepted can be downloaded and not
-                   restored to; only the live submission carries a client link. -->
+              <!-- At most two, and each is here because THIS event supports it.
+                   Accepted can be downloaded and not reverted to. Set Draft
+                   produces no document, so it carries neither. data-hi is the
+                   index into the log: the buttons act on a MOMENT, and an event
+                   is only identified by where it sits in the order things
+                   happened, two submissions a minute apart being otherwise
+                   indistinguishable. -->
               ${e.doc ? `
-                <button class="tl__act" data-act="history-download"
+                <button class="tl__act" data-act="history-download" data-hi="${i}"
+                  data-tip="Download PDF"
+                  data-tip-body="The proposal as it stood on ${esc(fmtStamp(e.at || e.on))}"
                   aria-label="Download the ${esc(e.event.toLowerCase())} document from ${esc(fmtStamp(e.at || e.on))}"
                   >${ic('ic-download', 'i--xs')}</button>` : ''}
-              ${i === live ? `
-                <button class="tl__act" data-act="history-link"
-                  aria-label="Copy the client link for this submission"
-                  >${ic('ic-link', 'i--xs')}</button>` : ''}
               ${e.restore ? `
-                <button class="tl__act" data-act="history-restore"
-                  aria-label="Restore the proposal to ${esc(fmtStamp(e.at || e.on))}"
+                <button class="tl__act" data-act="history-restore" data-hi="${i}"
+                  data-tip="Revert Proposal"
+                  data-tip-body="This will set the proposal back to the state it was on ${esc(fmtStamp(e.at || e.on))}"
+                  aria-label="Revert the proposal to ${esc(fmtStamp(e.at || e.on))}"
                   >${ic('ic-history', 'i--xs')}</button>` : ''}
             </div>
             ${e.detail ? `<span class="tl__detail ${e.tone === 'link' ? 'tl__detail--link' : ''}"
@@ -5450,8 +5661,77 @@ function deleteAreaModal() {
     </div>`;
 }
 
+/* The stop before a revert. Everything on the proposal is about to be replaced —
+   client, site, cover, description, terms, every area and every line — and the only
+   thing on screen saying so is a small circular arrow in a list of forty events. A
+   swap that large does not get to happen on one click.
+
+   It names the moment being restored rather than describing it, because a time is
+   the only handle the reader has on a revision: two submissions on the same
+   afternoon differ by their clock and by nothing else the timeline shows. */
+function revertModal() {
+  const rec = proposalRecord(state.draft.id);
+  const e = rec && rec.history[state.draft.i];
+  /* Reachable: the dialog reads the log by index, and the log is appended to while
+     the dialog is open. Better an honest dead end than a revert to whatever ended
+     up at that position instead. */
+  if (!e || !e.snap) return `
+    <div class="modal__head">
+      <h2 class="modal__title" id="m-title">Revert Proposal?</h2>
+      ${modalX()}
+    </div>
+    <div class="modal__body" id="m-desc">
+      <p style="margin:0">That revision is no longer in this proposal's history.</p>
+    </div>
+    <div class="modal__foot">
+      <button class="btn btn--primary" data-close-modal>Close</button>
+    </div>`;
+
+  const when = fmtStamp(e.at || e.on);
+
+  /* The second line answers "can I undo this", and the answer is genuinely two
+     different answers. Where the proposal is sitting on a state the log already
+     holds — which is every submission, and is what a second revert in a row always
+     is — coming back is the same one click as going. Where it is not, there are
+     edits here that no entry has a snapshot of, and they go. Saying so is the point
+     of working it out; a dialog that reassured either way would be right half the
+     time by accident. */
+  const dirty = !sameSnapshot(snapshotRecord(rec, loggedStatus()), latestSnapshot(rec));
+
+  return `
+    <div class="modal__head">
+      <h2 class="modal__title" id="m-title">Revert Proposal?</h2>
+      ${modalX()}
+    </div>
+    <div class="modal__body" id="m-desc">
+      <p style="margin:0">This will set your current proposal back to the revision
+        saved on ${esc(when)}.</p>
+      ${dirty
+        ? `<div class="alert alert--warning" style="margin-block-start:var(--space-4)">
+            <div class="alert__body">Changes you have made since the last submission
+              are not in the history, and reverting will discard them.</div>
+          </div>`
+        : `<p style="margin:var(--space-4) 0 0">Your current revision is already in the
+            history, so you can come back to it.</p>`}
+    </div>
+    <div class="modal__foot">
+      <button class="btn btn--ghost" data-close-modal>Cancel</button>
+      <button class="btn btn--primary" data-act="confirm-revert">Revert</button>
+    </div>`;
+}
+
+/* The most recent state this proposal has on record. What "has anything changed
+   since?" is measured against, and what a revert compares its result to. */
+function latestSnapshot(rec) {
+  for (let i = rec.history.length - 1; i >= 0; i--) {
+    if (rec.history[i].snap) return rec.history[i].snap;
+  }
+  return null;
+}
+
 const RECORD_MODALS = { clientpick: clientPickModal, client: clientModal,
-  location: locationModal, history: historyModal, coverpick: coverPickModal,
+  location: locationModal, history: historyModal, revert: revertModal,
+  coverpick: coverPickModal,
   description: descriptionModal, copyarea: copyAreaModal, areaoption: areaOptionModal,
   arrangeareas: arrangeAreasModal, deletearea: deleteAreaModal,
   groupperms: groupPermsModal, usergroup: userGroupModal, deleteuser: deleteUserModal,
@@ -7224,6 +7504,10 @@ let firstRender = true;
 
 function render(opts) {
   const o = opts || {};
+  /* The trigger a tooltip is describing is about to be thrown away and rebuilt, and
+     a bubble left pointing at the space where a button used to be is worse than no
+     tooltip. Re-hovering brings it back. */
+  hideTip();
   const main = $('#main');
   const keepScroll = o.keepScroll ? main.scrollTop : 0;
 
@@ -7488,6 +7772,7 @@ function trap(container, e) {
 
 function openModal(html, opts) {
   const o = opts || {};
+  hideTip();
   lastFocus = document.activeElement;
   const scrim = $('#modal-scrim');
   scrim.innerHTML = `<div class="modal ${o.cls || ''}" role="${o.alert ? 'alertdialog' : 'dialog'}"
@@ -7503,6 +7788,7 @@ function openModal(html, opts) {
 }
 
 function closeModal() {
+  hideTip();
   const scrim = $('#modal-scrim');
   scrim.hidden = true; scrim.innerHTML = '';
   // The draft dies with the dialog: a cancelled edit must not be waiting here the
@@ -7511,6 +7797,122 @@ function closeModal() {
   $('#shell').removeAttribute('inert');
   if (lastFocus && lastFocus.isConnected) lastFocus.focus(); else $('#main').focus();
 }
+
+/* ── Tooltips ─────────────────────────────────────────────────────────────────
+   Any control carrying data-tip gets one. data-tip is the control's name; the
+   optional data-tip-body is what pressing it will DO — a distinction that matters
+   for the two buttons in the proposal history, where the name alone ("Revert
+   Proposal") does not tell you which of forty moments it would revert to.
+
+   Built as one node moved around rather than a bubble rendered next to each
+   trigger, because the triggers live inside markup that is thrown away and rebuilt
+   on every render, and a tooltip owned by a button would be destroyed mid-hover.
+
+   Not a substitute for the accessible name. Every trigger still carries its own
+   aria-label — the tooltip is aria-hidden and never announced, so a screen reader
+   gets one description of the button rather than the same sentence twice. */
+let tipNode = null;
+let tipFor = null;
+let tipTimer = null;
+
+function tipEl() {
+  if (tipNode && tipNode.isConnected) return tipNode;
+  tipNode = document.createElement('div');
+  tipNode.className = 'tip';
+  tipNode.hidden = true;
+  tipNode.setAttribute('aria-hidden', 'true');
+  /* On the body, not in the shell. The shell takes `inert` while a modal is open,
+     and an inert ancestor would hide every tooltip in every dialog. */
+  document.body.appendChild(tipNode);
+  return tipNode;
+}
+
+function showTip(trigger) {
+  const title = trigger.dataset.tip;
+  const body = trigger.dataset.tipBody;
+  if (!title && !body) return;
+  const tip = tipEl();
+  tipFor = trigger;
+  tip.className = 'tip' + (body ? ' tip--rich' : '');
+  tip.innerHTML = (title ? `<span class="tip__title">${esc(title)}</span>` : '') +
+    (body ? `<span class="tip__body">${esc(body)}</span>` : '');
+  tip.hidden = false;
+  placeTip(trigger);
+}
+
+/* Measured after it is filled and visible, because the height of a wrapped
+   paragraph is not knowable before it wraps. Clamped to the viewport rather than to
+   the dialog: the bubble is a child of <body> and the window is the only box it is
+   actually inside. */
+function placeTip(trigger) {
+  const tip = tipEl();
+  const r = trigger.getBoundingClientRect();
+  const t = tip.getBoundingClientRect();
+  /* From the token, not from a number written here. This bubble is positioned by
+     script rather than by the stylesheet, which is exactly the arrangement that
+     tends to leave a design-system value with nothing reading it — --tooltip-offset
+     would have quietly stopped meaning anything the moment it was hardcoded. */
+  const gap = parseFloat(getComputedStyle(tip).getPropertyValue('--tooltip-offset')) || 8;
+  const pad = 8;
+
+  let left = r.left + r.width / 2 - t.width / 2;
+  left = Math.max(pad, Math.min(left, window.innerWidth - t.width - pad));
+
+  let top = r.top - t.height - gap;
+  const below = top < pad;
+  if (below) top = r.bottom + gap;
+  tip.classList.toggle('tip--below', below);
+
+  tip.style.insetInlineStart = `${Math.round(left)}px`;
+  tip.style.insetBlockStart = `${Math.round(top)}px`;
+  /* Where the arrow has to sit to keep pointing at the button after the clamp
+     above has moved the bubble sideways. */
+  tip.style.setProperty('--tip-arrow', `${Math.round(r.left + r.width / 2 - left)}px`);
+}
+
+function hideTip() {
+  clearTimeout(tipTimer);
+  tipFor = null;
+  if (tipNode && tipNode.isConnected) tipNode.hidden = true;
+}
+
+/* Pointer hovers wait; keyboard focus does not. A delay on hover is what stops a
+   tooltip firing at every control the pointer crosses on its way somewhere else —
+   but a keyboard user has already chosen this control by landing on it, and making
+   them hold still for it would be a delay with nothing to prevent. */
+document.addEventListener('pointerover', (e) => {
+  const trigger = e.target.closest && e.target.closest('[data-tip]');
+  if (!trigger) return;
+  if (trigger === tipFor) return;
+  hideTip();
+  tipTimer = setTimeout(() => showTip(trigger), 400);
+});
+
+document.addEventListener('pointerout', (e) => {
+  const trigger = e.target.closest && e.target.closest('[data-tip]');
+  if (!trigger) return;
+  /* pointerout also fires crossing from the icon INSIDE the button to the button
+     itself, which is not leaving the control — and hiding on it makes the tooltip
+     flicker as the pointer moves the last few pixels onto the thing it is
+     describing. relatedTarget is where the pointer went. */
+  if (e.relatedTarget && trigger.contains(e.relatedTarget)) return;
+  if (trigger === tipFor) hideTip(); else clearTimeout(tipTimer);
+});
+
+document.addEventListener('focusin', (e) => {
+  const trigger = e.target.closest && e.target.closest('[data-tip]');
+  if (trigger) { hideTip(); showTip(trigger); }
+});
+document.addEventListener('focusout', () => hideTip());
+
+/* Pressing the button is the end of needing to be told what it does — and the
+   dialog it opens would otherwise come up with the tooltip still floating over it,
+   since the pointer never left the trigger. */
+document.addEventListener('click', () => hideTip(), true);
+/* Scrolling moves the trigger out from under a bubble pinned to the viewport.
+   Capturing, so it hears the modal body scroll and not only the page. */
+window.addEventListener('scroll', () => hideTip(), true);
+window.addEventListener('resize', () => hideTip());
 
 function openDrawer(title, body) {
   lastFocus = document.activeElement;
@@ -9238,17 +9640,83 @@ function handleAction(a, el) {
     return openRecordModal('history', { id: state.editing },
       { cls: 'modal--lg', focus: '[data-close-modal]' });
   }
+  /* Still the server's job. A PDF is rendered from the snapshot rather than stored
+     beside it, so the button is honest about where the document comes from — the
+     revision itself is here, which is why Revert works and this does not. */
   if (a === 'history-download') {
     return toast('Nothing to download yet', { variant: 'info',
       description: 'Rendering a proposal to PDF happens on the server; no document is stored here.' });
   }
   if (a === 'history-restore') {
-    return toast('Nothing to restore from', { variant: 'info',
-      description: 'Restoring needs a saved snapshot of that version, which only the server holds.' });
+    const rec = proposalRecord(state.editing);
+    const e = rec && rec.history[Number(el.dataset.hi)];
+    if (!e || !e.snap) return toast('Nothing to revert to', { variant: 'info',
+      description: 'No revision was recorded for that event.' });
+    return openRecordModal('revert', { id: state.editing, i: Number(el.dataset.hi) },
+      { cls: 'modal--sm', alert: true, desc: true, focus: '[data-close-modal]' });
   }
-  if (a === 'history-link') {
-    return toast('No client link yet', { variant: 'info',
-      description: 'The customer-facing link is issued by the server when a proposal is submitted.' });
+  /* The whole proposal, put back. Not a label and not a status change: the record
+     the builder reads IS the record being overwritten, which is what makes the
+     areas, the items, the prices, the cover and the description all come back
+     together when the dialog closes. */
+  if (a === 'confirm-revert') {
+    const id = state.draft.id;
+    const i = state.draft.i;
+    const rec = proposalRecord(id);
+    const target = rec && rec.history[i];
+    if (!target || !target.snap) {
+      closeModal();
+      return toast('Nothing to revert to', { variant: 'info',
+        description: 'That revision is no longer in this proposal’s history.' });
+    }
+    const row = PROPOSALS.find((p) => p.id === id);
+    const when = fmtStamp(target.at || target.on);
+
+    /* Nothing is written here to preserve the outgoing revision, and it does not
+       need to be in the case that matters: every submission is already an entry in
+       this log carrying its own snapshot, so "go back to what I had" is the same
+       one click as the revert that replaced it. Writing a second copy under its own
+       heading would put a save in the timeline that says nothing the entry above it
+       does not already say.
+
+       Edits made in the builder since the last submission are the exception, and
+       they are LOST — so the dialog says so rather than implying otherwise. That is
+       the reason revertModal() works out whether the proposal is dirty. */
+    applySnapshot(rec, target.snap);
+
+    const at = nowStamp();
+    /* The status travels with the revision. Reverting to a submission puts the
+       proposal back to Submitted — the row and the record describe one thing, and
+       leaving the index on Accepted over a reverted body is the disagreement the
+       snapshot carries a status to prevent. */
+    if (row) {
+      if (target.snap.status) row.status = target.snap.status;
+      row.mod = at;
+      row.on = at.slice(0, 10);
+      row.when = null;
+    }
+
+    /* Its own entry, carrying its own snapshot — the state the proposal is now in.
+       Copied rather than shared with the event reverted to, so the two are
+       independent records of the same moment rather than one object two entries
+       point at. The detail names where it went back TO; when it happened is the
+       left-hand column. */
+    const ev = milestone('Reverted', currentActor(), at, { detail: `To ${when}` });
+    ev.snap = deepCopy(target.snap);
+    rec.history.push(ev);
+
+    closeModal();
+    render({ keepScroll: true });
+    /* Straight back to the history, because the revert is a move within it: the new
+       entry is the confirmation, and closing to the builder would leave the reader
+       guessing whether the click had registered. */
+    openRecordModal('history', { id }, { cls: 'modal--lg', focus: '[data-close-modal]' });
+    saveIndicator();
+    const items = rec.areas.reduce((n, ar) => n + areaAllItems(ar).length, 0);
+    return toast('Proposal reverted', { variant: 'success',
+      description: `#${id} is back to how it stood on ${when} — ${items} ` +
+        `${items === 1 ? 'item' : 'items'} across ${rec.areas.length} ` +
+        `${rec.areas.length === 1 ? 'area' : 'areas'}. The revision it replaced is in the history.` });
   }
   if (a === 'save-perms') {
     const n = state.permDirty; state.permDirty = 0; render({ keepScroll: true });
@@ -9975,12 +10443,16 @@ document.addEventListener('keydown', (e) => {
   // Esc closes the topmost overlay. A filter menu is the shallowest of them, but
   // it is only ever open when nothing heavier is, so order here is not contested.
   if (k === 'Escape') {
+    /* FIRST, and it used to be last — where it could never run, because anything
+       showing a tooltip is inside something heavier that closed before the check
+       was reached. A tooltip is the topmost thing on screen whenever it is on
+       screen, and WCAG 1.4.13 asks for Escape to dismiss it without dismissing
+       what it is describing. */
+    if (tipNode && tipNode.isConnected && !tipNode.hidden) { hideTip(); return; }
     if (state.menu) { const id = state.menu; state.menu = null; return renderKeepingFocus(`filt-${id}`); }
     if (!$('#palette-scrim').hidden) return closePalette();
     if ($('#drawer')) return closeDrawer();
     if (!$('#modal-scrim').hidden) return closeModal();
-    const tip = document.querySelector('.tip__bub:not([hidden])');
-    if (tip) { tip.hidden = true; return; }
   }
 
   // Focus trap inside overlays.

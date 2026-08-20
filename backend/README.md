@@ -62,6 +62,25 @@ How the wiring works — two hooks, zero forks of the app logic:
   group permissions. One hook captures every mutation (add/edit/delete a proposal,
   edit line items, change tax, edit a group's permissions…), so changes **survive a
   reload**.
+- **Revisions.** That same sync is the autosave, so it is where restore points come
+  from. The app's Revert reads `e.snap` off a history entry, and `integration.js`
+  supplies those from two places: it calls the app's own `seedSnapshots()` once after
+  hydrate (which `buildProposalRecord` would have done, and which hydrate skips), then
+  lays the real ones from `/proposals/{id}/versions?records=true` over the top when
+  the History dialog opens. Versions with no matching logged event — every autosave —
+  are added to the timeline as entries of their own.
+
+  **Snapshots never travel inside the record.** `outboundRecord()` strips `snap` and
+  the injected entries before every sync. They are full copies of the proposal they
+  hang on, and the mirror PUTs the whole proposal set on each debounced save: with
+  them in, this data goes from 107 KB to 448 KB per push and grows with every revert.
+  Measured after the change: 448 KB held in memory, **112 KB on the wire**.
+
+  Two things that will break if changed carelessly: redraws of an open dialog must
+  use `refreshModal()` (this build hands `openModal` a one-shot string, so `render()`
+  leaves the dialog untouched), and the server-side restore path must re-baseline the
+  mirror before anything can push, or the next sync sends the pre-restore state
+  straight back over the top of the restore.
 
 Fail-safe: if the backend is unreachable, hydrate fails and mirroring stays off, so
 the app runs on its in-memory seed exactly as the standalone prototype did and never
@@ -98,6 +117,7 @@ backend/
     seed.py              # populates an empty DB
     records.py           # builder-shape factories + permission derivation
     pricing.py           # totals / tax / profit engine (port of pricingTotals)
+    versions.py          # proposal snapshots: capture, coalesce, prune, restore
     services.py          # product resolution, pricing bridge, serialisers
     aviq.py              # AV-iQ live catalog client (server-side proxy)
     routers/
@@ -116,8 +136,14 @@ nested object per proposal (`PROPOSAL_RECORDS`): areas → options → line item
 attached children, plus pricing buckets, tax, description, terms and history. That
 object *is* the proposal, so the `proposals` table keeps the list/sort columns
 relationally (id, title, customer, owner, status, dates, value) **and** the whole
-builder record as a JSON column. Totals are always recomputed from the record by
-the pricing engine, so the index and the builder can never disagree about a total.
+builder record as a JSON column.
+
+Every endpoint that edits the record recomputes the index `value` from it with the
+pricing engine, so the two can never disagree. The one deliberate exception is
+`PUT /proposals/sync`, which stores the value the frontend reports: in the prototype
+the index `value` is independent seed data, and many drafts carry a headline figure
+while their line items are still unpriced. The live computed total is always
+available separately from `GET /proposals/{id}` → `totals`.
 
 ---
 
@@ -144,15 +170,44 @@ cost when Settings › Catalog is set to `markup`.
 | GET | `/catalog/price-bands`, `/catalog/stock-status` | Reference |
 
 **Live AV-iQ proxy** (optional; solves the prototype's mixed-content problem and
-keeps credentials server-side):
+keeps credentials server-side).
+
+> **No AV-iQ credential is in this repository.** Every key defaults to empty in
+> `config.py` and is read from the environment or `backend/.env`, which is
+> gitignored. Unset, `aviq_ready()` is False, `/aviq/*` answers **503**, and the app
+> runs on the seeded catalog. `GET /aviq/status` names exactly which settings are
+> still missing (names only — never values).
+>
+> The current target is the **sandbox**, `https://sandbox.api.portal.io`. The
+> published API documentation (v5.7) lists each endpoint's inputs and outputs but
+> says nothing about the host's path prefix or how an application key and secret are
+> transmitted, so both are configuration rather than code:
+> `ESTIMATES_AVIQ_AUTH` selects `header` | `query` | `basic` | `none`, and
+> `ESTIMATES_AVIQ_KEY_PARAM` / `_SECRET_PARAM` name the key and secret on the wire.
+> Confirming the real scheme is an edit to `.env`, not to `aviq.py`. See
+> `.env.example`.
 
 | Method | Path | AV-iQ call |
 |---|---|---|
-| GET | `/aviq/status` | is the proxy configured |
+| GET | `/aviq/status` | is the proxy configured, and if not what is missing |
 | GET | `/aviq/categories?tier=tier1&idList=` | `getcategoriesjson` |
 | GET | `/aviq/brands?categoryId=` | `getmanufacturersjson` |
 | GET | `/aviq/products?option=&id=&keyword=&page=&pageSize=` | `getproductsjson` |
 | GET | `/aviq/products/{aviqId}` | product detail (core + images + specs + features + relations) |
+| GET | `/aviq/image?src=` | one product image, fetched server-side (see below) |
+
+**Why images are proxied.** `cdn-images.av-iq.com` presents its **leaf certificate
+twice** instead of leaf + intermediate, so nothing can build a path from it to a
+trusted root on its own. The certificate is otherwise fine — DigiCert-issued, in
+date, correct SAN — but browsers that have not already cached the intermediate
+reject every product image with `ERR_CERT_AUTHORITY_INVALID`. `/aviq/image` moves
+the handshake server-side, where `aviq.ssl_context()` supplies the missing
+intermediate from `app/certs/` so verification **succeeds** — nothing is disabled,
+and an actually-untrusted certificate is still rejected. `src` is checked against
+`aviq_image_hosts` before any fetch, so the endpoint cannot be used to make the
+server request arbitrary URLs. Needs no credentials, so it works even when the API
+side is unconfigured. Set `ESTIMATES_AVIQ_PROXY_IMAGES=false` once AV-iQ fixes their
+chain.
 
 ### 2 · Proposals
 
@@ -173,6 +228,42 @@ The index (list with the prototype's filters and sorts) and the builder.
 | POST | `/proposals/{id}/areas/{aid}/items` | Add a line item (any catalog product) |
 | PATCH | `/proposals/{id}/items/{iid}` · DELETE `/…/items/{iid}` | Edit / remove a line |
 | PUT | `/proposals/{id}/pricing` | Replace the pricing block (per-bucket discount + tax) |
+| GET | `/proposals/{id}/versions` | Restore points, newest first, with what each is worth |
+| GET | `/proposals/{id}/versions/{vid}` | One snapshot in full (the record as it stood) |
+| POST | `/proposals/{id}/versions` | Snapshot the proposal now, under a `label` you choose |
+| POST | `/proposals/{id}/versions/{vid}/restore` | Put the proposal back to that snapshot |
+
+**Version history (Revert).** The frontend build ships the Revert UI — a confirm
+dialog, a `Reverted` milestone, and an `applySnapshot` that swaps a whole record in.
+What it cannot do on its own is *hold* the revisions: it fills them in
+`buildProposalRecord()`, which hydrate bypasses, so against this backend every Revert
+button would answer "Nothing to revert to". The backend is the store behind that UI —
+every autosave that moves a proposal's **content** is kept as a snapshot in
+`proposal_versions`, and `integration.js` hands them to the UI unchanged.
+
+- **What is a version.** The record with its `history` removed — history is the log
+  of what happened *to* the proposal, not part of what it *is*. Snapshots also store
+  the index fields (title, customer, owner, status, value) as they stood.
+- **When one is written.** On `PUT /proposals/sync` (the autosave), for each proposal
+  whose content actually differs from its newest snapshot — sync sends the whole set
+  every time, so without that test one edit would version all twenty. Also on create,
+  clone, every status transition, every builder endpoint, and on demand.
+- **Coalescing.** Saves by the same person, under the same label, inside
+  `ESTIMATES_VERSION_COALESCE_SECONDS` (default 120) fold into the newest snapshot
+  rather than adding one — otherwise a 700 ms autosave debounce writes a restore
+  point per pause in typing. Folding can only ever discard a state produced *during*
+  an editing burst: the snapshot a burst began from is marked closed to it, so the
+  first edit of a session can never overwrite the state it was editing away from.
+  Set the window to 0 to keep literally every autosave.
+- **Retention.** `ESTIMATES_VERSION_KEEP` (default 50) per proposal, oldest dropped
+  first; 0 for unlimited. A proposal's snapshots are deleted with it.
+- **Startup backfill.** Any proposal with no snapshot gets one of where it stands, so
+  the first edit made against it has somewhere to go back to.
+- **Reverting** snapshots the state being left first (so it can be undone), keeps the
+  live history log and writes a `Reverted` milestone onto it, and leaves **status and
+  its dates alone** — for the prototype's own reason that rolling an accepted proposal
+  back to earlier prices "would quietly reopen a closed agreement". Restoring to the
+  state already on screen is a no-op, not an error.
 
 **Pricing rules (ported exactly):** three buckets — parts / labor / fees — chosen
 by a product's catalog category (`co-labor`→labor, `co-fees`→fees, else parts). A

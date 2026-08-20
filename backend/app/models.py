@@ -150,6 +150,61 @@ class Proposal(Base):
 
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
+    # Named `snapshots`, not `versions`: the response schema has a `versions` field,
+    # and a relationship of the same name would be pulled in whole — every snapshot
+    # with its full record — by every model_validate, only to be replaced by the
+    # metadata list the router builds. The cascade is what deletes a proposal's
+    # restore points with it; SQLite does not enforce the foreign key itself.
+    snapshots: Mapped[list["ProposalVersion"]] = relationship(
+        back_populates="proposal", cascade="all, delete-orphan",
+        order_by="ProposalVersion.created_at",
+    )
+
+
+class ProposalVersion(Base):
+    """One saved snapshot of a proposal — what Restore puts back.
+
+    Autosave writes a row here whenever a record's CONTENT moves, so any earlier
+    state of the builder can be recovered. The index fields are stored alongside the
+    record because "how it looked then" includes its title and customer, not only
+    its line items.
+
+    ``digest`` hashes the record with its ``history`` removed. History is an
+    append-only log — a snapshot that differed from the one before it only by its
+    own log entry would keep re-snapshotting itself forever.
+    """
+    __tablename__ = "proposal_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    proposal_id: Mapped[int] = mapped_column(
+        ForeignKey("proposals.id", ondelete="CASCADE"), index=True)
+
+    # Display stamp in the same "YYYY-MM-DDTHH:MM" shape the history log uses, so a
+    # version and a milestone can be read on one timeline. ``created_at`` is the
+    # machine time, used for ordering and for the coalescing window.
+    at: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    actor: Mapped[str] = mapped_column(String, default="")
+    label: Mapped[str] = mapped_column(String, default="Saved")
+    digest: Mapped[str] = mapped_column(String, default="", index=True)
+
+    # May a later autosave fold into this row, replacing what it holds? True only
+    # for a snapshot of a state produced DURING an editing burst — the states a
+    # burst begins from are closed to folding, so the first edit of a session can
+    # never overwrite the last thing anyone would want to go back to. See
+    # ``versions.capture``.
+    coalescable: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    title: Mapped[str] = mapped_column(String, default="")
+    customer: Mapped[str] = mapped_column(String, default="")
+    owner: Mapped[str] = mapped_column(String, default="")
+    status: Mapped[str] = mapped_column(String, default="")
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    record: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    proposal: Mapped["Proposal"] = relationship(back_populates="snapshots")
+
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # USERS, GROUPS & PERMISSIONS

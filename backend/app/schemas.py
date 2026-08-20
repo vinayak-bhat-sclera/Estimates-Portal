@@ -7,6 +7,7 @@ strongly typed.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
@@ -171,10 +172,38 @@ class ProposalRow(ORMModel):
     computed: float | None = None
 
 
+class ProposalVersionMeta(ORMModel):
+    """One restorable snapshot, without the record — enough to list it on the
+    timeline and to say what restoring it would be worth."""
+    id: int
+    proposal_id: int
+    at: str                          # "YYYY-MM-DDTHH:MM", as the history log stamps
+    created_at: datetime
+    actor: str = ""
+    label: str = "Saved"
+    title: str = ""
+    customer: str = ""
+    status: str = ""
+    value: float | None = None
+    # Computed from the snapshot itself, so the list can show what it was worth.
+    total: float | None = None
+    areas: int = 0
+    items: int = 0
+    # True for the snapshot that matches the proposal as it stands right now.
+    current: bool = False
+
+
+class ProposalVersionDetail(ProposalVersionMeta):
+    record: dict[str, Any]
+
+
 class ProposalDetail(ProposalRow):
     record: dict[str, Any]
     totals: dict[str, Any] | None = None
     profit: dict[str, Any] | None = None
+    # Snapshot metadata, newest first. Sent with /full so one boot call hydrates the
+    # timeline's restore points along with everything else.
+    versions: list[ProposalVersionMeta] | None = None
 
 
 class ProposalCreate(BaseModel):

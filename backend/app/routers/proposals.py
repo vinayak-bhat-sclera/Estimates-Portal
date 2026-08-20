@@ -15,9 +15,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from .. import constants as C
-from .. import models, schemas, services
+from .. import models, schemas, services, versions
 from ..database import get_db
 from ..records import blank_proposal, make_area, make_item, new_option
+from .auth import current_user
 
 router = APIRouter(prefix="/proposals", tags=["proposals"])
 
@@ -44,15 +45,78 @@ def _serialize_row(db: Session, p: models.Proposal) -> schemas.ProposalRow:
     return row
 
 
-def _recompute_value(db: Session, p: models.Proposal) -> None:
+def _recompute_value(db: Session, p: models.Proposal, *,
+                     label: str | None = versions.AUTOSAVE_LABEL,
+                     actor: str | None = None) -> None:
     """Keep the index ``value`` in step with the record — the list totals every row
     with the same engine the builder uses. ``flag_modified`` is required: SQLAlchemy
     does not track in-place mutations of a JSON column, so nested edits to the
-    builder record would otherwise never be written back."""
+    builder record would otherwise never be written back.
+
+    This is also the one place every builder mutation passes through, so it is where
+    the state that mutation produced is offered as a restorable snapshot. Pass
+    ``label=None`` for a change that should not be a restore point of its own."""
     flag_modified(p, "record")
     totals = services.proposal_totals(db, p.record or {})
     p.value = totals["total"] or None
     p.mod = _now_stamp()
+    if label:
+        versions.capture(db, p, label=label, actor=actor)
+
+
+# ── Version snapshots ───────────────────────────────────────────────────────────
+def _count_lines(record: dict) -> tuple[int, int]:
+    """Areas, and the line items inside each area's SELECTED option — the ones that
+    are actually quoted. Attachments count on their own, the way pricing counts them."""
+    areas = record.get("areas") or []
+    items = 0
+    for area in areas:
+        options = area.get("options") or []
+        idx = area.get("option", 0)
+        option = options[idx] if 0 <= idx < len(options) else {}
+        for it in option.get("items") or []:
+            items += 1 + len(it.get("children") or [])
+    return len(areas), items
+
+
+def _serialize_version(db: Session, v: models.ProposalVersion, *,
+                       current_digest: str | None = None,
+                       light: bool = False,
+                       detail: bool = False) -> schemas.ProposalVersionMeta:
+    """``light`` skips the pricing engine. /full carries a snapshot list for every
+    proposal on boot, and pricing fifty snapshots apiece to print a number nobody has
+    asked to see yet would make signing in slow for no one's benefit."""
+    record = v.record or {}
+    areas, items = _count_lines(record)
+    fields = dict(
+        id=v.id, proposal_id=v.proposal_id, at=v.at, created_at=v.created_at,
+        actor=v.actor or "", label=v.label or "Saved", title=v.title or "",
+        customer=v.customer or "", status=v.status or "", value=v.value,
+        areas=areas, items=items,
+        current=(current_digest is not None and v.digest == current_digest),
+    )
+    if not light:
+        fields["total"] = services.proposal_totals(db, record)["total"] or None
+    if detail:
+        return schemas.ProposalVersionDetail(record=record, **fields)
+    return schemas.ProposalVersionMeta(**fields)
+
+
+def _version_list(db: Session, p: models.Proposal, *, light: bool = False
+                  ) -> list[schemas.ProposalVersionMeta]:
+    """Newest first. Only the newest snapshot matching the live record is flagged
+    ``current`` — restoring twice to the same content leaves several with that
+    digest, and a timeline with two "you are here" markers on it is a worse answer
+    than one."""
+    digest = versions.content_digest(p.record or {})
+    out = []
+    seen_current = False
+    for v in versions.history(db, p.id):
+        meta = _serialize_version(db, v, current_digest=None if seen_current else digest,
+                                  light=light)
+        seen_current = seen_current or meta.current
+        out.append(meta)
+    return out
 
 
 # ── Index ───────────────────────────────────────────────────────────────────────
@@ -132,16 +196,24 @@ def list_full(db: Session = Depends(get_db)):
         detail.totals = services.proposal_totals(db, p.record or {})
         detail.profit = services.proposal_profit(db, p.record or {})
         detail.computed = detail.totals["total"] or None
+        detail.versions = _version_list(db, p, light=True)
         out.append(detail)
     return out
 
 
 @router.put("/sync")
-def sync_proposals(body: list[dict], db: Session = Depends(get_db)):
+def sync_proposals(body: list[dict], db: Session = Depends(get_db),
+                   user: models.User = Depends(current_user)):
     """Mirror the frontend's full proposal set: upsert every row+record supplied and
-    delete any proposal the frontend no longer has. Value is recomputed server-side
-    so the index and the builder can never disagree about a total."""
+    delete any proposal the frontend no longer has.
+
+    This is the autosave path, so it is also where restore points come from: each
+    upserted proposal is offered to ``versions.capture``, which stores a snapshot
+    only when that proposal's content actually moved. The frontend sends the whole
+    set on every keystroke-debounce, so without that test one edit would version all
+    nineteen."""
     incoming_ids = set()
+    snapshots = 0
     for row in body:
         try:
             pid = int(row.get("id"))
@@ -171,12 +243,20 @@ def sync_proposals(body: list[dict], db: Session = Depends(get_db)):
         # available separately via GET /proposals/{id} → totals.
         if "value" in row:
             p.value = row.get("value")
-    # Reconcile deletes.
+        # Flushed first: capture reads p.id, and a brand-new proposal has none until
+        # the INSERT goes out.
+        db.flush()
+        if versions.capture(db, p, label=versions.AUTOSAVE_LABEL, actor=user.name):
+            snapshots += 1
+    # Reconcile deletes. The ORM cascade takes each proposal's snapshots with it —
+    # SQLite does not enforce the foreign key on its own.
+    deleted = 0
     for p in db.scalars(select(models.Proposal)).all():
         if p.id not in incoming_ids:
             db.delete(p)
+            deleted += 1
     db.commit()
-    return {"synced": len(incoming_ids), "deleted": None}
+    return {"synced": len(incoming_ids), "deleted": deleted, "snapshots": snapshots}
 
 
 @router.get("/{proposal_id}", response_model=schemas.ProposalDetail)
@@ -188,6 +268,7 @@ def get_proposal(proposal_id: int, db: Session = Depends(get_db)):
     detail.totals = services.proposal_totals(db, p.record or {})
     detail.profit = services.proposal_profit(db, p.record or {})
     detail.computed = detail.totals["total"] or None
+    detail.versions = _version_list(db, p)
     return detail
 
 
@@ -212,6 +293,10 @@ def create_proposal(body: schemas.ProposalCreate, db: Session = Depends(get_db))
         id=new_id, title=body.title, customer=customer, owner=owner, status="draft",
         created=_now_stamp()[:10], on=_now_stamp()[:10], mod=_now_stamp(), record=record)
     db.add(p)
+    db.flush()
+    # A restore point from the moment it existed, so the very first edit has an
+    # earlier state to go back to.
+    versions.capture(db, p, label="Created", actor=owner, force=True)
     db.commit()
     db.refresh(p)
     return get_proposal(new_id, db)
@@ -259,6 +344,8 @@ def clone_proposal(proposal_id: int, db: Session = Depends(get_db)):
         status="draft", created=_now_stamp()[:10], on=_now_stamp()[:10],
         mod=_now_stamp(), record=record)
     db.add(clone)
+    db.flush()
+    versions.capture(db, clone, label="Cloned", actor=C.ME, force=True)
     db.commit()
     return get_proposal(new_id, db)
 
@@ -286,6 +373,10 @@ def change_status(proposal_id: int, body: schemas.StatusChange, db: Session = De
     p.record = record
     flag_modified(p, "record")
     p.mod = stamp
+    # A transition is the moment people come back to — "put it back to what we
+    # submitted" — so it is always its own restore point, never folded into the
+    # autosave that happened to precede it.
+    versions.capture(db, p, label=meta["event"], actor=p.owner, force=True)
     db.commit()
     return get_proposal(proposal_id, db)
 
@@ -296,6 +387,88 @@ def get_history(proposal_id: int, db: Session = Depends(get_db)):
     if not p:
         raise HTTPException(404, "Proposal not found")
     return (p.record or {}).get("history", [])
+
+
+# ── Versions (restore points) ───────────────────────────────────────────────────
+def _load_version(db: Session, proposal_id: int, version_id: int) -> models.ProposalVersion:
+    v = db.get(models.ProposalVersion, version_id)
+    if not v or v.proposal_id != proposal_id:
+        raise HTTPException(404, "Version not found")
+    return v
+
+
+@router.get("/{proposal_id}/versions")
+def list_versions(proposal_id: int, db: Session = Depends(get_db),
+                  records: bool = Query(False, description="include each snapshot's full record")):
+    """Every restore point for one proposal, newest first, each with what it was
+    worth and how much of the builder it holds.
+
+    ``records=true`` includes the whole record with each one. That is what the
+    frontend's Revert needs — its ``applySnapshot`` swaps a complete record in — and
+    it is deliberately opt-in, because the records are large and the list is also
+    used just to say what exists."""
+    p = _load(db, proposal_id)
+    if not records:
+        return _version_list(db, p)
+    digest = versions.content_digest(p.record or {})
+    out, seen_current = [], False
+    for v in versions.history(db, p.id):
+        meta = _serialize_version(db, v, current_digest=None if seen_current else digest,
+                                  detail=True)
+        seen_current = seen_current or meta.current
+        out.append(meta)
+    return out
+
+
+@router.get("/{proposal_id}/versions/{version_id}", response_model=schemas.ProposalVersionDetail)
+def get_version(proposal_id: int, version_id: int, db: Session = Depends(get_db)):
+    """One snapshot in full — the record as it stood, for previewing before a
+    restore or for diffing two of them."""
+    p = _load(db, proposal_id)
+    v = _load_version(db, proposal_id, version_id)
+    return _serialize_version(db, v, current_digest=versions.content_digest(p.record or {}),
+                              detail=True)
+
+
+@router.post("/{proposal_id}/versions", response_model=schemas.ProposalVersionMeta, status_code=201)
+def capture_version(proposal_id: int, label: str = Query("Saved", description="what to call this restore point"),
+                    db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    """Snapshot the proposal as it stands, on purpose. Unlike autosave this always
+    writes — someone naming a restore point means it, whether or not anything has
+    changed since the last one."""
+    p = _load(db, proposal_id)
+    v = versions.capture(db, p, label=label, actor=user.name, force=True)
+    db.commit()
+    return _serialize_version(db, v, current_digest=versions.content_digest(p.record or {}))
+
+
+@router.post("/{proposal_id}/versions/{version_id}/restore", response_model=schemas.ProposalDetail)
+def restore_version(proposal_id: int, version_id: int, db: Session = Depends(get_db),
+                    user: models.User = Depends(current_user)):
+    """Put the proposal back to how it looked at this snapshot.
+
+    The state being left is snapshotted first, so this can itself be undone; the live
+    history log is kept and a ``Reverted`` milestone written onto it; status and its
+    dates are left alone, because rolling prices back is not a decision to reopen a
+    closed agreement. Reverting to the state already on screen is a no-op rather than
+    an error — it writes nothing and logs nothing."""
+    p = _load(db, proposal_id)
+    v = _load_version(db, proposal_id, version_id)
+
+    if versions.restore(db, p, v, actor=user.name):
+        record = p.record
+        history = list(record.get("history") or [])
+        # "To <when>", the shape the frontend build uses: the detail names where the
+        # proposal went back TO, and when it happened is already the left-hand column.
+        history.append(_milestone("Reverted", user.name, _now_stamp(),
+                                  detail=f"To {v.at.replace('T', ' ')}"))
+        record["history"] = history
+        # label=None: the snapshot for this state is written just below, named for
+        # what it is, rather than as another anonymous autosave.
+        _recompute_value(db, p, label=None)
+        versions.capture(db, p, label="Reverted", actor=user.name, force=True)
+        db.commit()
+    return get_proposal(proposal_id, db)
 
 
 @router.get("/{proposal_id}/totals")

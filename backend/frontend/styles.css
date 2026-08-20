@@ -2092,18 +2092,60 @@ button.avatar { border: 0; padding: 0; font-family: inherit; cursor: pointer; }
   font-weight: var(--text-heading-4-weight); }
 .drawer__body { padding: var(--drawer-padding); overflow-y: auto; flex: 1 1 auto; }
 
-/* Tooltip: dismissible, hoverable, persistent (WCAG 1.4.13) */
-.tip { position: relative; display: inline-flex; }
-.tip__bub {
-  position: absolute; inset-block-end: calc(100% + var(--tooltip-offset));
-  inset-inline-start: 50%; translate: -50% 0;
+/* ── Tooltip ──────────────────────────────────────────────────────────────────
+   Dismissible, hoverable, persistent (WCAG 1.4.13): Escape takes it away, nothing
+   else does on a timer, and it never sits under the pointer.
+
+   ONE node, moved and refilled, rather than a bubble per trigger — and positioned
+   `fixed` from script rather than absolutely against the trigger. That is not a
+   preference. The buttons that most need explaining are inside .modal__body, which
+   scrolls; a bubble positioned inside a scrolling box is clipped by that box the
+   moment it points at anything near the top edge, which is precisely where the
+   newest entry in a history sits. */
+.tip {
+  position: fixed; inset-block-start: 0; inset-inline-start: 0;
+  z-index: var(--z-tooltip);
+  max-inline-size: var(--tooltip-max-width); inline-size: max-content;
   padding: var(--tooltip-padding-y) var(--tooltip-padding-x);
   background: var(--tooltip-bg); color: var(--tooltip-fg);
-  border-radius: var(--tooltip-radius); font-size: var(--tooltip-typography-size);
-  max-inline-size: var(--tooltip-max-width); inline-size: max-content;
-  z-index: var(--z-tooltip); pointer-events: auto;
+  border-radius: var(--tooltip-radius);
+  font-size: var(--tooltip-typography-size);
+  line-height: var(--tooltip-typography-line-height);
+  font-weight: var(--tooltip-typography-weight);
+  letter-spacing: var(--tooltip-typography-tracking);
+  box-shadow: var(--shadow-elevation-3);
+  /* Hovering a tooltip that sits under the cursor makes it flicker between shown
+     and hidden, because the pointer leaves the trigger to reach it. */
+  pointer-events: none;
 }
-.tip__bub[hidden] { display: none; }
+.tip[hidden] { display: none; }
+
+/* Two things at once — what the control is, and what pressing it will do — which
+   is a paragraph rather than a label, and needs the room to be one. */
+.tip--rich {
+  max-inline-size: 340px;
+  padding: var(--space-3) var(--space-4);
+  display: flex; flex-direction: column; gap: var(--space-2);
+}
+.tip__title { font-weight: var(--font-weight-semibold); }
+
+/* Points at the middle of the TRIGGER, not the middle of the bubble. The two part
+   company as soon as the bubble is pushed sideways to stay on screen — which, for
+   a row of buttons near the edge of a dialog, is most of the time — and an arrow
+   left in the centre would be aiming at empty space. */
+.tip::after {
+  content: ''; position: absolute;
+  inset-block-start: 100%; inset-inline-start: var(--tip-arrow, 50%);
+  translate: -50% 0;
+  border: 6px solid transparent;
+  border-block-start-color: var(--tooltip-bg);
+}
+/* Flipped under the trigger when there is no room above it. */
+.tip--below::after {
+  inset-block-start: auto; inset-block-end: 100%;
+  border-block-start-color: transparent;
+  border-block-end-color: var(--tooltip-bg);
+}
 
 /* ── Permission matrix ─────────────────────────────────────────────────────── */
 .matrix { inline-size: 100%; border-collapse: separate; border-spacing: 0;

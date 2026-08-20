@@ -15,6 +15,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import models  # noqa: F401  (register models on Base before create_all)
+from . import versions
 from .config import settings
 from .database import Base, SessionLocal, engine
 from .routers import (
@@ -33,13 +34,15 @@ from .seed import is_empty, seed_all
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    if settings.seed_on_startup:
-        db = SessionLocal()
-        try:
-            if is_empty(db):
-                seed_all(db)
-        finally:
-            db.close()
+    db = SessionLocal()
+    try:
+        if settings.seed_on_startup and is_empty(db):
+            seed_all(db)
+        # Every proposal that has never been snapshotted gets one of where it stands,
+        # so the first edit made against it has somewhere to go back to.
+        versions.backfill(db)
+    finally:
+        db.close()
     yield
 
 

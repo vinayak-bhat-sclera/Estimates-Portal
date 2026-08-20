@@ -156,7 +156,15 @@ MILESTONES = {
     "Client Assigned":   {"tone": "link"},
     "Location Assigned": {},
     "Line Items Added":  {},
-    "Saved":             {"doc": True, "restore": True},
+    # No "Saved". The frontend build dropped it deliberately — saving is what the app
+    # does continuously while a proposal is worked on, not a milestone, and the
+    # header's own "Saved just now" indicator is where it belongs. Autosave still
+    # writes a restorable snapshot; it just does not write a log line.
+    #
+    # "Reverted" is written when an earlier revision is put back, and carries the same
+    # two actions as the submission it restored — it is now the proposal's current
+    # state, and a revert made in error has to be recoverable the same way.
+    "Reverted":          {"doc": True, "restore": True},
     "Set Draft":         {},
     "Submitted":         {"doc": True, "restore": True, "detail": "Mark as submitted"},
     "Changes Required":  {"doc": True, "restore": True, "detail": "Client requested changes"},

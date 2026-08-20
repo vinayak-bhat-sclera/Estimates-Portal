@@ -7,6 +7,7 @@ variables prefixed ``ESTIMATES_`` (e.g. ``ESTIMATES_DATABASE_URL=...``).
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,16 +28,79 @@ class Settings(BaseSettings):
     # dev. Lock this down to real origins in production.
     cors_origins: list[str] = ["*"]
 
+    # ── Proposal version history ────────────────────────────────────────────────
+    # Every autosave that moves a proposal's content is kept as a restorable
+    # snapshot. Turn this off and the timeline still reads, it just has nothing to
+    # restore from.
+    versioning_enabled: bool = True
+
+    # Saves by the same person, under the same label, landing inside this many
+    # seconds of the previous snapshot fold into it instead of adding a new row —
+    # what a document editor does, and what keeps a timeline readable when the
+    # frontend's autosave is debounced at 700 ms. Set to 0 to keep literally every
+    # autosave as its own entry.
+    version_coalesce_seconds: int = 120
+
+    # How many snapshots to keep per proposal, oldest dropped first. 0 = unlimited.
+    version_keep: int = 50
+
     # ── AV-iQ live catalog proxy ────────────────────────────────────────────────
-    # The prototype talks to this directly; the backend can proxy it so the browser
-    # is not forced to make mixed-content http calls, and so credentials stay server
-    # side. Verbatim from the AVIQ constant in Estimates.html.
-    aviq_base_url: str = "http://api-v2.av-iq.com:9100/software/v3.0/get"
-    aviq_client_id: str = "36b82591898940c58b79008c6cfb9f42"
-    aviq_uid: str = "accessonline"
-    aviq_user: str = "accessonline"
-    aviq_pass: str = "kloJ39Kjs"
+    # The prototype talks to AV-iQ directly from the browser; the backend proxies it
+    # so the page is not forced into mixed-content calls and so credentials stay
+    # server side.
+    #
+    # NO CREDENTIAL IS HARDCODED HERE. Every secret below defaults to empty and is
+    # read from the environment or from backend/.env, which is gitignored. With them
+    # unset `aviq_ready()` is False, `/aviq/*` answers 503 "not configured", and the
+    # rest of the app runs on the seeded catalog exactly as before. See .env.example.
+
+    # Everything up to and including the path prefix — the endpoint name from the
+    # API documentation (getproductsjson, getcategoriesjson …) is appended to it.
+    # Legacy v3.0 was "http://api-v2.av-iq.com:9100/software/v3.0/get".
+    aviq_base_url: str = "https://sandbox.api.portal.io"
+
+    # How the request authenticates:
+    #   header  application key + secret as request headers (names below)
+    #   query   the same pair as query parameters
+    #   basic   the legacy v3.0 scheme: HTTP Basic user/pass + a `clientid` param
+    #   none    an open endpoint
+    aviq_auth: Literal["header", "query", "basic", "none"] = "header"
+
+    # Sandbox / portal credentials. Set in .env, never here.
+    aviq_app_key: str = ""
+    aviq_secret_key: str = ""
+    # What the key and secret are CALLED on the wire. Overridable because the API
+    # documentation does not name them, so confirming the scheme is a config change
+    # rather than a code change.
+    aviq_key_param: str = "X-API-Key"
+    aviq_secret_param: str = "X-API-Secret"
+
+    # Every documented endpoint takes UID ("User ID provided by AV-iQ").
+    aviq_uid: str = ""
+
+    # Legacy v3.0 Basic-auth scheme only (aviq_auth="basic").
+    aviq_client_id: str = ""
+    aviq_user: str = ""
+    aviq_pass: str = ""
+
+    # ── Images ──────────────────────────────────────────────────────────────────
     aviq_image_base: str = "https://cdn-images.av-iq.com"
+
+    # Serve AV-iQ images through /aviq/image instead of letting the browser fetch
+    # cdn-images.av-iq.com directly. That CDN sends its leaf certificate twice rather
+    # than leaf + intermediate, so browsers without the DigiCert intermediate already
+    # cached refuse every image with ERR_CERT_AUTHORITY_INVALID. Proxying moves the
+    # TLS handshake to the server, which supplies the missing intermediate from
+    # app/certs/ and so verifies properly. Turn off once AV-iQ fixes their chain.
+    aviq_proxy_images: bool = True
+
+    # Hosts /aviq/image will fetch from. This is an SSRF guard: the endpoint takes a
+    # URL from the caller, so it must only ever reach AV-iQ.
+    aviq_image_hosts: list[str] = ["av-iq.com"]
+
+    # An extra CA bundle to trust for AV-iQ calls, on top of certifi and app/certs/.
+    aviq_extra_ca_bundle: str = ""
+
     aviq_page_size: int = 24
     aviq_enabled: bool = True
 

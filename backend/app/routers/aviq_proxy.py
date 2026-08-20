@@ -6,7 +6,8 @@ the Basic-auth credentials server-side. Each endpoint maps to one AV-iQ call.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+import httpx
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from .. import aviq
 
@@ -15,7 +16,16 @@ router = APIRouter(prefix="/aviq", tags=["catalog · av-iq"])
 
 @router.get("/status")
 def status():
-    return {"ready": aviq.aviq_ready()}
+    """Whether the proxy can call out, and if not, exactly which settings are still
+    unset. Names only — no value of a credential is ever returned here."""
+    from ..config import settings
+    return {
+        "ready": aviq.aviq_ready(),
+        "enabled": settings.aviq_enabled,
+        "baseUrl": settings.aviq_base_url,
+        "auth": settings.aviq_auth,
+        "missing": aviq.missing_config(),
+    }
 
 
 async def _call(api: str, params: dict, mapper=None):
@@ -26,6 +36,51 @@ async def _call(api: str, params: dict, mapper=None):
     except RuntimeError as err:
         raise HTTPException(502, str(err))
     return [mapper(r) for r in rows] if mapper else rows
+
+
+# Big enough for an "enlarge" product shot, small enough that a hostile redirect
+# cannot make the server buffer something silly.
+_MAX_IMAGE_BYTES = 12 * 1024 * 1024
+
+
+@router.get("/image")
+async def image(src: str = Query(..., description="Absolute AV-iQ image URL")):
+    """Serve one AV-iQ product image through this origin.
+
+    Not a convenience — a workaround. ``cdn-images.av-iq.com`` sends its leaf
+    certificate twice instead of leaf + intermediate, so a browser that has not
+    already cached the DigiCert intermediate rejects every image with
+    ``ERR_CERT_AUTHORITY_INVALID``. Here the handshake happens server-side, where
+    ``aviq.ssl_context()`` supplies the missing intermediate and verification
+    genuinely succeeds.
+
+    ``src`` comes from the caller, so the host is checked against
+    ``aviq_image_hosts`` before anything is fetched — this endpoint must never become
+    a way to make the server request arbitrary URLs.
+
+    Unlike the data endpoints this needs no credentials, so it stays available even
+    when the API side is unconfigured — images already stored on products keep
+    working."""
+    try:
+        upstream = await aviq.fetch_image(src)
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+    except httpx.HTTPError as err:
+        raise HTTPException(502, f"Could not fetch that image: {err}")
+
+    if upstream.status_code >= 400:
+        raise HTTPException(upstream.status_code if upstream.status_code != 403 else 404,
+                            "That image is not available from AV-iQ.")
+    body = upstream.content
+    if len(body) > _MAX_IMAGE_BYTES:
+        raise HTTPException(502, "That image is larger than this proxy will serve.")
+
+    headers = {"Cache-Control": "public, max-age=86400"}
+    etag = upstream.headers.get("etag")
+    if etag:
+        headers["ETag"] = etag
+    return Response(content=body, headers=headers,
+                    media_type=upstream.headers.get("content-type", "application/octet-stream"))
 
 
 @router.get("/categories")
