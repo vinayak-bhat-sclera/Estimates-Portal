@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from .. import constants as C
 from .. import models, schemas, services
 from ..database import get_db
+from .auth import require_perm
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
 
@@ -81,7 +82,8 @@ def list_products(
 
 
 @router.put("/company-products/sync")
-def sync_company_products(body: list[dict], db: Session = Depends(get_db)):
+def sync_company_products(body: list[dict], db: Session = Depends(get_db),
+                          user: models.User = Depends(require_perm("editItems", label="editing catalog items"))):
     """Mirror the company catalog (Custom Parts / Labor / Fees). Only touches
     company items — the AV-iQ seed products are left alone."""
     ids = set()
@@ -119,8 +121,21 @@ def get_product(product_id: str, db: Session = Depends(get_db)):
     return _serialize(p, services.catalog_settings(db))
 
 
+def _is_company_cat(db: Session, cat_id: str | None) -> bool:
+    """Does this category belong to the company catalog?
+
+    Read from the category ROW, not from the shape of its id. The tree gained tiers,
+    and a sub-category is ``cc-4`` — so the old ``id.startswith("co-")`` test filed
+    every item added to a sub-category as an AV-iQ product, which made it vanish from
+    the company catalog it had just been added to.
+    """
+    row = db.get(models.Category, cat_id) if cat_id else None
+    return bool(row and row.is_company)
+
+
 @router.post("/products", response_model=schemas.ProductOut, status_code=201)
-def create_product(body: schemas.ProductCreate, db: Session = Depends(get_db)):
+def create_product(body: schemas.ProductCreate, db: Session = Depends(get_db),
+                   user: models.User = Depends(require_perm("editItems", label="editing catalog items"))):
     """Create a company catalog item (Custom Parts / Labor / Fees)."""
     pid = body.id or _next_company_id(db)
     if db.get(models.Product, pid):
@@ -129,27 +144,36 @@ def create_product(body: schemas.ProductCreate, db: Session = Depends(get_db)):
         id=pid, cat=body.cat, mfr=body.mfr, name=body.name, sku=body.sku,
         price=body.price, msrp=body.msrp or body.price, cost=body.cost,
         stock=body.stock, qty=body.qty, icon=body.icon, lead=body.lead,
-        blurb=body.blurb, is_company=str(body.cat).startswith("co-"))
+        blurb=body.blurb, is_company=_is_company_cat(db, body.cat))
     db.add(p)
     db.commit()
     db.refresh(p)
+    services.forget_buckets()
     return _serialize(p, services.catalog_settings(db))
 
 
 @router.patch("/products/{product_id}", response_model=schemas.ProductOut)
-def update_product(product_id: str, body: schemas.ProductUpdate, db: Session = Depends(get_db)):
+def update_product(product_id: str, body: schemas.ProductUpdate, db: Session = Depends(get_db),
+                   user: models.User = Depends(require_perm("editItems", label="editing catalog items"))):
     p = db.get(models.Product, product_id)
     if not p:
         raise HTTPException(404, "Product not found")
-    for field, value in body.model_dump(exclude_unset=True).items():
+    fields = body.model_dump(exclude_unset=True)
+    for field, value in fields.items():
         setattr(p, field, value)
+    # Moving an item between categories can move it between catalogs — and can move
+    # its pricing bucket with it, since the bucket comes from the category's branch.
+    if "cat" in fields:
+        p.is_company = _is_company_cat(db, p.cat)
     db.commit()
     db.refresh(p)
+    services.forget_buckets()
     return _serialize(p, services.catalog_settings(db))
 
 
 @router.delete("/products/{product_id}", status_code=204)
-def delete_product(product_id: str, db: Session = Depends(get_db)):
+def delete_product(product_id: str, db: Session = Depends(get_db),
+                   user: models.User = Depends(require_perm("editItems", label="editing catalog items"))):
     p = db.get(models.Product, product_id)
     if not p:
         raise HTTPException(404, "Product not found")

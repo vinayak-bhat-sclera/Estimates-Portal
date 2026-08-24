@@ -18,7 +18,7 @@ from .. import constants as C
 from .. import models, schemas, services, versions
 from ..database import get_db
 from ..records import blank_proposal, make_area, make_item, new_option
-from .auth import current_user
+from .auth import current_user, require_perm, restricted_to_own
 
 router = APIRouter(prefix="/proposals", tags=["proposals"])
 
@@ -36,6 +36,26 @@ def _milestone(event: str, who: str, at: str, detail: str | None = None, tone: s
     if tone:
         entry["tone"] = tone
     return entry
+
+
+# Once a proposal is won the salesperson is part of the record of who won it —
+# commission, follow-up and the account relationship all hang off it. Reassigning it
+# after the fact rewrites that. Enforced HERE as well as in the UI, because the
+# frontend mirrors the whole proposal set on every save and a stale tab would
+# otherwise put the old owner back.
+OWNER_LOCKED_STATUSES = {"accepted", "completed"}
+
+
+def _owner_locked(p: models.Proposal) -> bool:
+    return (p.status or "") in OWNER_LOCKED_STATUSES
+
+
+def _guard_owner(p: models.Proposal, incoming: str | None) -> None:
+    """Raise if this change would move a locked proposal's salesperson."""
+    if incoming is None or not _owner_locked(p) or incoming == p.owner:
+        return
+    raise HTTPException(
+        409, f"#{p.id} is {p.status}; its salesperson can no longer be changed.")
 
 
 def _serialize_row(db: Session, p: models.Proposal) -> schemas.ProposalRow:
@@ -56,6 +76,9 @@ def _recompute_value(db: Session, p: models.Proposal, *,
     This is also the one place every builder mutation passes through, so it is where
     the state that mutation produced is offered as a restorable snapshot. Pass
     ``label=None`` for a change that should not be a restore point of its own."""
+    # Before the totals: a line that has just been added gets the details it was
+    # quoted with, and those details include the pricing bucket the totals depend on.
+    services.stamp_snapshots(db, p.record or {})
     flag_modified(p, "record")
     totals = services.proposal_totals(db, p.record or {})
     p.value = totals["total"] or None
@@ -90,7 +113,8 @@ def _serialize_version(db: Session, v: models.ProposalVersion, *,
     areas, items = _count_lines(record)
     fields = dict(
         id=v.id, proposal_id=v.proposal_id, at=v.at, created_at=v.created_at,
-        actor=v.actor or "", label=v.label or "Saved", title=v.title or "",
+        actor=v.actor or "", label=v.label or "Saved", stage=v.stage or "",
+        title=v.title or "",
         customer=v.customer or "", status=v.status or "", value=v.value,
         areas=areas, items=items,
         current=(current_digest is not None and v.digest == current_digest),
@@ -187,11 +211,19 @@ def list_proposals(
 # Declared BEFORE /{proposal_id} so the literal paths are not captured by the int
 # path parameter.
 @router.get("/full", response_model=list[schemas.ProposalDetail])
-def list_full(db: Session = Depends(get_db)):
+def list_full(db: Session = Depends(get_db), user: models.User = Depends(current_user)):
     """Every proposal WITH its builder record + totals — one call to hydrate the
-    frontend's PROPOSALS index and PROPOSAL_RECORDS cache on boot."""
+    frontend's PROPOSALS index and PROPOSAL_RECORDS cache on boot.
+
+    Narrowed by the caller's ``propVis``: a group set to "Only Those Linked to User"
+    is never sent anyone else's proposals, rather than being sent them and asked not
+    to draw them."""
+    mine = restricted_to_own(db, user)
+    q = select(models.Proposal).order_by(models.Proposal.id)
+    if mine:
+        q = q.where(models.Proposal.owner == mine)
     out = []
-    for p in db.scalars(select(models.Proposal).order_by(models.Proposal.id)).all():
+    for p in db.scalars(q).all():
         detail = schemas.ProposalDetail.model_validate(p)
         detail.totals = services.proposal_totals(db, p.record or {})
         detail.profit = services.proposal_profit(db, p.record or {})
@@ -203,7 +235,8 @@ def list_full(db: Session = Depends(get_db)):
 
 @router.put("/sync")
 def sync_proposals(body: list[dict], db: Session = Depends(get_db),
-                   user: models.User = Depends(current_user)):
+                   user: models.User = Depends(require_perm("editProposals",
+                                                            label="editing proposals"))):
     """Mirror the frontend's full proposal set: upsert every row+record supplied and
     delete any proposal the frontend no longer has.
 
@@ -214,6 +247,8 @@ def sync_proposals(body: list[dict], db: Session = Depends(get_db),
     nineteen."""
     incoming_ids = set()
     snapshots = 0
+    mine = restricted_to_own(db, user)
+    existing_ids = {pid for (pid,) in db.execute(select(models.Proposal.id)).all()}
     for row in body:
         try:
             pid = int(row.get("id"))
@@ -225,8 +260,13 @@ def sync_proposals(body: list[dict], db: Session = Depends(get_db),
         if not p:
             p = models.Proposal(id=pid)
             db.add(p)
+        # A caller confined to their own proposals cannot reach anyone else's
+        # through the bulk path either.
+        if mine and p.id in existing_ids and p.owner != mine:
+            continue
         p.title = row.get("title", p.title or "New Proposal")
         p.customer = row.get("customer", p.customer or "")
+        _guard_owner(p, row.get("owner"))
         p.owner = row.get("owner", p.owner or C.ME)
         p.status = row.get("status", p.status or "draft")
         p.created = row.get("created", p.created)
@@ -235,6 +275,10 @@ def sync_proposals(body: list[dict], db: Session = Depends(get_db),
         p.on = row.get("on", p.on)
         p.mod = row.get("mod") or _now_stamp()
         p.record = record
+        # The frontend does not know what AV-iQ said about a part; the server does,
+        # and this is the moment it is still true. Additive — a line that already
+        # carries a snapshot keeps the one it was quoted with.
+        services.stamp_snapshots(db, record)
         flag_modified(p, "record")
         # Store the value the frontend reports. The index `value` is an independent
         # field in the prototype (seed data, or whatever the app chooses to show),
@@ -252,9 +296,15 @@ def sync_proposals(body: list[dict], db: Session = Depends(get_db),
     # SQLite does not enforce the foreign key on its own.
     deleted = 0
     for p in db.scalars(select(models.Proposal)).all():
-        if p.id not in incoming_ids:
-            db.delete(p)
-            deleted += 1
+        if p.id in incoming_ids:
+            continue
+        # Never reconcile away a proposal this caller was not shown in the first
+        # place — to a Sales user, everyone else's proposals are simply absent, and
+        # absent must not read as deleted.
+        if mine and p.owner != mine:
+            continue
+        db.delete(p)
+        deleted += 1
     db.commit()
     return {"synced": len(incoming_ids), "deleted": deleted, "snapshots": snapshots}
 
@@ -273,9 +323,12 @@ def get_proposal(proposal_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("", response_model=schemas.ProposalDetail, status_code=201)
-def create_proposal(body: schemas.ProposalCreate, db: Session = Depends(get_db)):
+def create_proposal(body: schemas.ProposalCreate, db: Session = Depends(get_db),
+                    user: models.User = Depends(require_perm("editProposals",
+                                                             label="creating proposals"))):
     new_id = (db.scalar(select(models.Proposal.id).order_by(models.Proposal.id.desc())) or 0) + 1
-    owner = body.owner or C.ME
+    # Whoever is signed in owns what they create, unless they name someone else.
+    owner = body.owner or user.name
     record = blank_proposal(owner=owner, defaults=services.proposal_defaults(db),
                             company_tax=services.company_tax(db))
     customer = body.customer
@@ -303,11 +356,15 @@ def create_proposal(body: schemas.ProposalCreate, db: Session = Depends(get_db))
 
 
 @router.patch("/{proposal_id}", response_model=schemas.ProposalDetail)
-def update_proposal(proposal_id: int, body: schemas.ProposalRecordUpdate, db: Session = Depends(get_db)):
+def update_proposal(proposal_id: int, body: schemas.ProposalRecordUpdate,
+                    db: Session = Depends(get_db),
+                    user: models.User = Depends(require_perm("editProposals",
+                                                             label="editing proposals"))):
     """Patch the builder record and/or the index identity fields. Recomputes value."""
     p = db.get(models.Proposal, proposal_id)
     if not p:
         raise HTTPException(404, "Proposal not found")
+    _guard_owner(p, body.owner)
     if body.title is not None:
         p.title = body.title
     if body.customer is not None:
@@ -322,7 +379,9 @@ def update_proposal(proposal_id: int, body: schemas.ProposalRecordUpdate, db: Se
 
 
 @router.delete("/{proposal_id}", status_code=204)
-def delete_proposal(proposal_id: int, db: Session = Depends(get_db)):
+def delete_proposal(proposal_id: int, db: Session = Depends(get_db),
+                    user: models.User = Depends(require_perm("editProposals",
+                                                             label="deleting proposals"))):
     p = db.get(models.Proposal, proposal_id)
     if not p:
         raise HTTPException(404, "Proposal not found")
@@ -331,28 +390,32 @@ def delete_proposal(proposal_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{proposal_id}/clone", response_model=schemas.ProposalDetail, status_code=201)
-def clone_proposal(proposal_id: int, db: Session = Depends(get_db)):
+def clone_proposal(proposal_id: int, db: Session = Depends(get_db),
+                   user: models.User = Depends(require_perm("editProposals",
+                                                            label="cloning proposals"))):
     src = db.get(models.Proposal, proposal_id)
     if not src:
         raise HTTPException(404, "Proposal not found")
     new_id = (db.scalar(select(models.Proposal.id).order_by(models.Proposal.id.desc())) or 0) + 1
     record = dict(src.record or {})
-    record["history"] = [_milestone("Cloned", C.ME, _now_stamp(),
+    record["history"] = [_milestone("Cloned", user.name, _now_stamp(),
                                     detail=f"#{src.id} · {src.title}")]
     clone = models.Proposal(
-        id=new_id, title=f"{src.title} (copy)", customer=src.customer, owner=C.ME,
+        id=new_id, title=f"{src.title} (copy)", customer=src.customer, owner=user.name,
         status="draft", created=_now_stamp()[:10], on=_now_stamp()[:10],
         mod=_now_stamp(), record=record)
     db.add(clone)
     db.flush()
-    versions.capture(db, clone, label="Cloned", actor=C.ME, force=True)
+    versions.capture(db, clone, label="Cloned", actor=user.name, force=True)
     db.commit()
     return get_proposal(new_id, db)
 
 
 # ── Status transitions ──────────────────────────────────────────────────────────
 @router.post("/{proposal_id}/status", response_model=schemas.ProposalDetail)
-def change_status(proposal_id: int, body: schemas.StatusChange, db: Session = Depends(get_db)):
+def change_status(proposal_id: int, body: schemas.StatusChange, db: Session = Depends(get_db),
+                  user: models.User = Depends(require_perm("editProposals",
+                                                           label="changing a proposal's status"))):
     p = db.get(models.Proposal, proposal_id)
     if not p:
         raise HTTPException(404, "Proposal not found")
@@ -368,7 +431,7 @@ def change_status(proposal_id: int, body: schemas.StatusChange, db: Session = De
         p.accepted = stamp[:10]
     record = dict(p.record or {})
     history = list(record.get("history") or [])
-    history.append(_milestone(meta["event"], p.owner, stamp, detail=body.detail))
+    history.append(_milestone(meta["event"], user.name, stamp, detail=body.detail))
     record["history"] = history
     p.record = record
     flag_modified(p, "record")
@@ -376,7 +439,7 @@ def change_status(proposal_id: int, body: schemas.StatusChange, db: Session = De
     # A transition is the moment people come back to — "put it back to what we
     # submitted" — so it is always its own restore point, never folded into the
     # autosave that happened to precede it.
-    versions.capture(db, p, label=meta["event"], actor=p.owner, force=True)
+    versions.capture(db, p, label=meta["event"], actor=user.name, force=True)
     db.commit()
     return get_proposal(proposal_id, db)
 
@@ -432,7 +495,9 @@ def get_version(proposal_id: int, version_id: int, db: Session = Depends(get_db)
 
 @router.post("/{proposal_id}/versions", response_model=schemas.ProposalVersionMeta, status_code=201)
 def capture_version(proposal_id: int, label: str = Query("Saved", description="what to call this restore point"),
-                    db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+                    db: Session = Depends(get_db),
+                    user: models.User = Depends(require_perm("editProposals",
+                                                             label="editing proposals"))):
     """Snapshot the proposal as it stands, on purpose. Unlike autosave this always
     writes — someone naming a restore point means it, whether or not anything has
     changed since the last one."""
@@ -444,7 +509,8 @@ def capture_version(proposal_id: int, label: str = Query("Saved", description="w
 
 @router.post("/{proposal_id}/versions/{version_id}/restore", response_model=schemas.ProposalDetail)
 def restore_version(proposal_id: int, version_id: int, db: Session = Depends(get_db),
-                    user: models.User = Depends(current_user)):
+                    user: models.User = Depends(require_perm("editProposals",
+                                                             label="reverting proposals"))):
     """Put the proposal back to how it looked at this snapshot.
 
     The state being left is snapshotted first, so this can itself be undone; the live
@@ -495,7 +561,8 @@ def _find_area(record: dict, area_id: str) -> dict | None:
 
 
 @router.post("/{proposal_id}/areas", response_model=schemas.ProposalDetail, status_code=201)
-def add_area(proposal_id: int, name: str = Query(""), db: Session = Depends(get_db)):
+def add_area(proposal_id: int, name: str = Query(""), db: Session = Depends(get_db),
+             user: models.User = Depends(require_perm("editProposals", label="editing proposals"))):
     p = _load(db, proposal_id)
     record = dict(p.record or {})
     areas = list(record.get("areas") or [])
@@ -508,7 +575,8 @@ def add_area(proposal_id: int, name: str = Query(""), db: Session = Depends(get_
 
 
 @router.delete("/{proposal_id}/areas/{area_id}", response_model=schemas.ProposalDetail)
-def delete_area(proposal_id: int, area_id: str, db: Session = Depends(get_db)):
+def delete_area(proposal_id: int, area_id: str, db: Session = Depends(get_db),
+                user: models.User = Depends(require_perm("editProposals", label="editing proposals"))):
     p = _load(db, proposal_id)
     record = dict(p.record or {})
     record["areas"] = [a for a in record.get("areas", []) if a["id"] != area_id]
@@ -521,7 +589,8 @@ def delete_area(proposal_id: int, area_id: str, db: Session = Depends(get_db)):
 @router.post("/{proposal_id}/areas/{area_id}/items", response_model=schemas.ProposalDetail, status_code=201)
 def add_item(proposal_id: int, area_id: str, product: str = Query(...),
              qty: int = Query(1, ge=1), sell: float | None = Query(None),
-             db: Session = Depends(get_db)):
+             db: Session = Depends(get_db),
+             user: models.User = Depends(require_perm("editProposals", label="editing proposals"))):
     p = _load(db, proposal_id)
     prod = db.get(models.Product, product)
     if not prod:
@@ -541,7 +610,8 @@ def add_item(proposal_id: int, area_id: str, product: str = Query(...),
 
 @router.patch("/{proposal_id}/items/{item_id}", response_model=schemas.ProposalDetail)
 def update_item(proposal_id: int, item_id: str, qty: int | None = Query(None),
-                sell: float | None = Query(None), db: Session = Depends(get_db)):
+                sell: float | None = Query(None), db: Session = Depends(get_db),
+                user: models.User = Depends(require_perm("editProposals", label="editing proposals"))):
     p = _load(db, proposal_id)
     record = dict(p.record or {})
     found = False
@@ -570,7 +640,8 @@ def update_item(proposal_id: int, item_id: str, qty: int | None = Query(None),
 
 
 @router.delete("/{proposal_id}/items/{item_id}", response_model=schemas.ProposalDetail)
-def delete_item(proposal_id: int, item_id: str, db: Session = Depends(get_db)):
+def delete_item(proposal_id: int, item_id: str, db: Session = Depends(get_db),
+                user: models.User = Depends(require_perm("editProposals", label="editing proposals"))):
     p = _load(db, proposal_id)
     record = dict(p.record or {})
     for area in record.get("areas", []):
@@ -585,7 +656,8 @@ def delete_item(proposal_id: int, item_id: str, db: Session = Depends(get_db)):
 
 
 @router.put("/{proposal_id}/pricing", response_model=schemas.ProposalDetail)
-def update_pricing(proposal_id: int, pricing: dict, db: Session = Depends(get_db)):
+def update_pricing(proposal_id: int, pricing: dict, db: Session = Depends(get_db),
+                   user: models.User = Depends(require_perm("editProposals", label="editing proposals"))):
     """Replace the pricing block (per-bucket discount + tax settings)."""
     p = _load(db, proposal_id)
     record = dict(p.record or {})

@@ -28,21 +28,50 @@ class Settings(BaseSettings):
     # dev. Lock this down to real origins in production.
     cors_origins: list[str] = ["*"]
 
+    # ── Authentication ──────────────────────────────────────────────────────────
+    # THE MASTER SWITCH. Off (the current default), the backend behaves the way the
+    # prototype always did: any password opens a known account, endpoints answer
+    # without a token, and a group's permissions are shown but never enforced. On,
+    # every one of those becomes real — passwords are verified, endpoints demand a
+    # bearer token, and a group that cannot edit proposals is refused.
+    #
+    # The machinery is built and tested either way; this only decides whether it
+    # says no. Turn it on with ESTIMATES_AUTH_REQUIRED=true.
+    auth_required: bool = False
+
+    # How long a sign-in lasts. Shorter than a working day is hostile; longer than a
+    # couple of them means a shared workstation stays signed in overnight.
+    session_ttl_hours: int = 12
+
+    # DEVELOPMENT ONLY. Gives every seeded account the password below so the demo
+    # data can actually be signed into — it only ever touches users who have NO
+    # password set, so it can never overwrite a real one. Turn it off for anything
+    # resembling production and set passwords through /auth/password instead.
+    seed_passwords: bool = True
+    seed_password: str = "estimates"
+
     # ── Proposal version history ────────────────────────────────────────────────
     # Every autosave that moves a proposal's content is kept as a restorable
     # snapshot. Turn this off and the timeline still reads, it just has nothing to
     # restore from.
     versioning_enabled: bool = True
 
-    # Saves by the same person, under the same label, landing inside this many
-    # seconds of the previous snapshot fold into it instead of adding a new row —
-    # what a document editor does, and what keeps a timeline readable when the
-    # frontend's autosave is debounced at 700 ms. Set to 0 to keep literally every
-    # autosave as its own entry.
-    version_coalesce_seconds: int = 120
-
     # How many snapshots to keep per proposal, oldest dropped first. 0 = unlimited.
+    # Snapshots are one-per-stage now, so this is a runaway guard rather than a
+    # routine limit — a proposal that has genuinely been through fifty stages is a
+    # proposal with a problem.
     version_keep: int = 50
+
+    # ── Portal (the existing platform) ──────────────────────────────────────────
+    # Credentials for the HMAC scheme its API uses. All empty by default and read
+    # from .env — see app/portal.py for the signing rules. With them unset,
+    # portal_ready() is False and the import endpoint answers 503 naming what is
+    # missing, rather than failing halfway through a call.
+    portal_base_url: str = ""
+    portal_app_id: str = ""
+    # Obtained from /authenticate/apikeyexchange with a portal username + password.
+    portal_user_key: str = ""
+    portal_secret: str = ""
 
     # ── AV-iQ live catalog proxy ────────────────────────────────────────────────
     # The prototype talks to AV-iQ directly from the browser; the backend proxies it

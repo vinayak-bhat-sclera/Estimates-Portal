@@ -27,11 +27,114 @@ def product_resolver(db: Session):
         row = db.get(models.Product, pid)
         out = None
         if row is not None:
-            out = {"id": row.id, "cat": row.cat, "price": row.price, "cost": row.cost}
+            out = {"id": row.id, "cat": row.cat, "price": row.price, "cost": row.cost,
+                   # Which of parts / labor / fees this line prices into. Resolved
+                   # HERE, from the custom catalog tree, because a product filed under
+                   # "Labor › Programming" carries neither co-labor nor co-fees as its
+                   # category and would otherwise be priced as a part — and parts are
+                   # discountable where labour is not.
+                   "bucket": bucket_for(db, row.cat)}
         cache[pid] = out
         return out
 
     return resolve
+
+
+# Category id -> pricing bucket, memoised for the life of the process. The tree
+# changes rarely and is read on every single line of every total; re-querying it per
+# line turned a 9-line proposal into 9 round trips for an answer that never varies
+# within a request.
+_BUCKET_CACHE: dict[str, str] = {}
+
+
+def bucket_for(db: Session, cat_id: str | None) -> str:
+    """The pricing bucket a catalog category belongs to.
+
+    Reads ``kind`` off the category, which is stamped with the bucket of its branch
+    root. AV-iQ rows carry the default, ``parts``, which is what they have always
+    priced as.
+    """
+    if not cat_id:
+        return "parts"
+    hit = _BUCKET_CACHE.get(cat_id)
+    if hit:
+        return hit
+    node = db.get(models.Category, cat_id)
+    bucket = (node.kind if node and node.kind in ("parts", "labor", "fees") else "parts")
+    _BUCKET_CACHE[cat_id] = bucket
+    return bucket
+
+
+def forget_buckets() -> None:
+    """Drop the memo. Called whenever the tree is written to — a category moved from
+    Labor to Fees must reprice immediately, not after the next restart."""
+    _BUCKET_CACHE.clear()
+
+
+# ── Catalog snapshots on proposal lines ─────────────────────────────────────────
+# Fields worth keeping about a product at the moment it was quoted. Not the whole
+# record — just enough to render and re-price the line without asking anyone.
+SNAPSHOT_FIELDS = ("mfr", "name", "sku", "price", "cost", "icon", "image", "lead", "blurb")
+
+
+def catalog_snapshot(db: Session, product_id: str | None) -> dict | None:
+    """What a line item should remember about its product.
+
+    The AV-iQ catalog is never stored — it is fetched live, because it is theirs and
+    it changes. That is the right call for browsing and the wrong one for a quote: a
+    proposal accepted last March has to still say what was on it, at the price it was
+    on it, whether or not the manufacturer has since renamed the part, repriced it,
+    or withdrawn it. So the moment a product goes onto a proposal, the details it was
+    quoted with are copied onto the line.
+
+    ``bucket`` travels too. It is what decides parts / labor / fees, and re-deriving
+    it later from a category tree that has since been reorganised would silently
+    move money between buckets on a closed deal.
+    """
+    if not product_id:
+        return None
+    row = db.get(models.Product, product_id)
+    if row is None:
+        return None
+    snap = {f: getattr(row, f, None) for f in SNAPSHOT_FIELDS}
+    snap["id"] = row.id
+    snap["cat"] = row.cat
+    snap["bucket"] = bucket_for(db, row.cat)
+    snap["source"] = "company" if row.is_company else "catalog"
+    snap["capturedAt"] = _utcnow_stamp()
+    return {k: v for k, v in snap.items() if v is not None}
+
+
+def _utcnow_stamp() -> str:
+    from datetime import datetime, timezone
+    d = datetime.now(timezone.utc).astimezone()
+    return f"{d.year:04d}-{d.month:02d}-{d.day:02d}T{d.hour:02d}:{d.minute:02d}"
+
+
+def stamp_snapshots(db: Session, record: dict) -> int:
+    """Give every line in a proposal record a catalog snapshot, if it has none.
+
+    Idempotent and additive: a line that already carries one is left alone, so the
+    details a proposal was quoted with never drift after the fact. Walks options and
+    one level of attachments, which is as deep as the builder goes.
+    """
+    stamped = 0
+
+    def visit(items: list) -> None:
+        nonlocal stamped
+        for it in items or []:
+            if isinstance(it, dict) and not it.get("catalog"):
+                snap = catalog_snapshot(db, it.get("p"))
+                if snap:
+                    it["catalog"] = snap
+                    stamped += 1
+            if isinstance(it, dict):
+                visit(it.get("children") or [])
+
+    for area in record.get("areas") or []:
+        for option in area.get("options") or []:
+            visit(option.get("items") or [])
+    return stamped
 
 
 def catalog_settings(db: Session) -> dict:

@@ -21,21 +21,26 @@ differed from its predecessor only by a log line would snapshot itself forever.
 It is also why a restore keeps the live log rather than rolling it back — see
 ``restore``.
 
-Coalescing
-----------
-An autosave debounced at 700 ms would otherwise write a snapshot for every pause in
-typing. Saves from the same person, under the same label, inside
-``settings.version_coalesce_seconds`` fold into the newest snapshot instead of
-adding one — the newest content wins and the timeline stays readable. Set that
-window to 0 to keep literally every autosave.
+Snapshots belong to a STAGE
+---------------------------
+A proposal moves through stages — Draft, Submitted, Changes Required, Accepted — and
+those transitions are the only things the history records. Everything done *within* a
+stage (adding an item, repricing, editing the description) folds into that stage's
+single snapshot rather than adding an entry of its own, so the timeline reads as the
+list of places the proposal has been rather than a list of keystrokes.
 
-Folding **replaces** what a row held, so it is only ever allowed to discard a state
-that the current editing burst produced. A row is marked ``coalescable`` when it is
-written as one edit inside a burst; the snapshots a burst BEGINS from — the first one
-a proposal ever has, and anything captured deliberately (Created, Submitted,
-Reverted) — are closed to it. Without that the first edit of a session would fold
-into the state it was editing away from, and the one version the user most wants back
-would be the one destroyed.
+Concretely: an autosave folds into the newest snapshot when that snapshot is for the
+same stage and is still open to folding. A status change captures with ``force``,
+which both writes a new row and closes it — so the state a stage *began* in is never
+overwritten by the edits that followed, and reverting to "Submitted" lands on what was
+actually submitted.
+
+Folding **replaces** what a row held, which is why ``coalescable`` exists: only a row
+written by an ordinary autosave, on top of one that already existed, may be discarded
+that way. The first snapshot a proposal ever has and every deliberate capture are
+closed to it — without that the first edit of a session would fold into the state it
+was editing away from, and the one version most worth keeping would be the one
+destroyed.
 """
 from __future__ import annotations
 
@@ -120,12 +125,15 @@ def capture(db: Session, p: models.Proposal, *, label: str = AUTOSAVE_LABEL,
 
     now = datetime.now(timezone.utc)
     who = actor or p.owner or ""
+    stage = p.status or ""
 
-    window = settings.version_coalesce_seconds
+    # Same stage, still open to folding — then this edit belongs to the snapshot
+    # already covering that stage rather than beside it. No time window: a proposal
+    # left in Draft for a fortnight is still in Draft, and every edit made in that
+    # fortnight is part of the same stage.
     coalesce = (
-        prev is not None and window > 0 and not force
-        and prev.coalescable and prev.label == label and prev.actor == who
-        and (now - _as_utc(prev.created_at)).total_seconds() < window
+        prev is not None and not force
+        and prev.coalescable and prev.stage == stage
     )
     version = prev if coalesce else models.ProposalVersion(proposal_id=p.id)
     if not coalesce:
@@ -135,6 +143,7 @@ def capture(db: Session, p: models.Proposal, *, label: str = AUTOSAVE_LABEL,
     # first snapshot is the only earlier state there is — neither may be discarded.
     version.coalescable = not force and prev is not None
 
+    version.stage = stage
     version.at = _stamp(now)
     version.created_at = now
     version.actor = who

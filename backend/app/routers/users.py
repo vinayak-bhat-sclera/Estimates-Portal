@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from .. import constants as C
 from .. import models, records, schemas
 from ..database import get_db
+from .auth import require_group
 
 router = APIRouter(tags=["settings · users"])
 
@@ -35,7 +36,8 @@ def list_users(db: Session = Depends(get_db)):
 
 
 @router.put("/users/sync")
-def sync_users(body: list[dict], db: Session = Depends(get_db)):
+def sync_users(body: list[dict], db: Session = Depends(get_db),
+               user: models.User = Depends(require_group("Manager", label="users and groups"))):
     """Mirror the frontend directory: upsert by email, delete users no longer present."""
     emails = set()
     for row in body:
@@ -68,7 +70,8 @@ def get_user(user_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/users", response_model=schemas.UserOut, status_code=201)
-def invite_user(body: schemas.UserCreate, db: Session = Depends(get_db)):
+def invite_user(body: schemas.UserCreate, db: Session = Depends(get_db),
+                user: models.User = Depends(require_group("Manager", label="users and groups"))):
     if body.role not in C.ROLES and body.role not in C.GROUP_IDS:
         raise HTTPException(422, f"Unknown role/group '{body.role}'")
     if db.scalar(select(models.User).where(models.User.email == str(body.email))):
@@ -82,7 +85,8 @@ def invite_user(body: schemas.UserCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/users/{user_id}", response_model=schemas.UserOut)
-def update_user(user_id: int, body: schemas.UserUpdate, db: Session = Depends(get_db)):
+def update_user(user_id: int, body: schemas.UserUpdate, db: Session = Depends(get_db),
+                user: models.User = Depends(require_group("Manager", label="users and groups"))):
     u = db.get(models.User, user_id)
     if not u:
         raise HTTPException(404, "User not found")
@@ -97,7 +101,8 @@ def update_user(user_id: int, body: schemas.UserUpdate, db: Session = Depends(ge
 
 
 @router.post("/users/{user_id}/group", response_model=schemas.UserOut)
-def change_group(user_id: int, group: str, db: Session = Depends(get_db)):
+def change_group(user_id: int, group: str, db: Session = Depends(get_db),
+                 user: models.User = Depends(require_group("Manager", label="users and groups"))):
     """Change a user's group (Change User Group dialog). Stored on ``role``."""
     if group not in C.GROUP_IDS:
         raise HTTPException(422, f"Unknown group '{group}'")
@@ -111,7 +116,8 @@ def change_group(user_id: int, group: str, db: Session = Depends(get_db)):
 
 
 @router.delete("/users/{user_id}", status_code=204)
-def delete_user(user_id: int, db: Session = Depends(get_db)):
+def delete_user(user_id: int, db: Session = Depends(get_db),
+                user: models.User = Depends(require_group("Manager", label="users and groups"))):
     u = db.get(models.User, user_id)
     if not u:
         raise HTTPException(404, "User not found")
@@ -146,7 +152,8 @@ def get_group(group: str, db: Session = Depends(get_db)):
 
 
 @router.put("/groups/{group}/perms", response_model=schemas.GroupPermOut)
-def set_group_perms(group: str, body: schemas.GroupPermUpdate, db: Session = Depends(get_db)):
+def set_group_perms(group: str, body: schemas.GroupPermUpdate, db: Session = Depends(get_db),
+                    user: models.User = Depends(require_group("Manager", label="users and groups"))):
     """Replace a group's permission set. The two invariants (locked rows on, a child
     off while its parent is off) are enforced by ``normalise_perms``."""
     if group not in C.GROUP_IDS:
@@ -162,7 +169,8 @@ def set_group_perms(group: str, body: schemas.GroupPermUpdate, db: Session = Dep
 
 
 @router.post("/groups/{group}/restore", response_model=schemas.GroupPermOut)
-def restore_group_defaults(group: str, db: Session = Depends(get_db)):
+def restore_group_defaults(group: str, db: Session = Depends(get_db),
+                           user: models.User = Depends(require_group("Manager", label="users and groups"))):
     if group not in C.GROUP_IDS:
         raise HTTPException(404, "Group not found")
     gp = db.get(models.GroupPerm, group)

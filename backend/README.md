@@ -30,8 +30,8 @@ Then open:
 - **Interactive API docs (Swagger):** http://127.0.0.1:8000/docs
 - **ReDoc:** http://127.0.0.1:8000/redoc
 
-Sign in with any seeded account (e.g. `preetham@riversideav.com`) and any password —
-the prototype's auth is a front-end gate, not real security. On first run an SQLite
+Sign in with a seeded account — e.g. `preetham@riversideav.com` — and any password;
+password checking is off by default (see **Authentication** below). On first run an SQLite
 database (`estimates.db`) is created and seeded from the prototype constants. Delete
 the file to reseed.
 
@@ -248,13 +248,13 @@ every autosave that moves a proposal's **content** is kept as a snapshot in
   whose content actually differs from its newest snapshot — sync sends the whole set
   every time, so without that test one edit would version all twenty. Also on create,
   clone, every status transition, every builder endpoint, and on demand.
-- **Coalescing.** Saves by the same person, under the same label, inside
-  `ESTIMATES_VERSION_COALESCE_SECONDS` (default 120) fold into the newest snapshot
-  rather than adding one — otherwise a 700 ms autosave debounce writes a restore
-  point per pause in typing. Folding can only ever discard a state produced *during*
-  an editing burst: the snapshot a burst began from is marked closed to it, so the
-  first edit of a session can never overwrite the state it was editing away from.
-  Set the window to 0 to keep literally every autosave.
+- **Snapshots are keyed to the STAGE.** Every autosave while a proposal sits in Draft
+  folds into the Draft snapshot; a status change captures with `force`, which opens a
+  new one. So the history reads as the list of places a proposal has been rather than
+  a list of keystrokes, and reverting to "Submitted" lands on everything that was true
+  when it was submitted. Folding can only discard a state produced *within* a stage —
+  the state a stage began in is closed to it, so at most two snapshots exist per
+  stage: how it began, and how it ended.
 - **Retention.** `ESTIMATES_VERSION_KEEP` (default 50) per proposal, oldest dropped
   first; 0 for unlimited. A proposal's snapshots are deleted with it.
 - **Startup backfill.** Any proposal with no snapshot gets one of where it stands, so
@@ -314,15 +314,49 @@ cannot be on while its parent is off (`normalise_perms`).
 
 ---
 
-## Auth note
+## Authentication
 
-The prototype has no real authentication — a "session" is just *who is signed in*,
-defaulting to the seeded `Preetham Mendon`. This backend mirrors that: `/auth/login`
-picks the acting user by email, and any endpoint can be driven as a specific user
-with an `X-User-Email` header. **This is a stand-in, not real security** — put
-tokens/OIDC in front of it before any real deployment. Prohibited-by-policy actions
-(entering credentials, real payments, etc.) are out of scope for this prototype
-backend.
+**Currently OFF.** `ESTIMATES_AUTH_REQUIRED` defaults to `false`, and with it off the
+backend behaves the way the prototype always did: any password opens a known account,
+an unknown address joins the directory, endpoints answer without a token, and a
+group's permissions are shown but never enforced.
+
+The machinery is built and tested either way — the flag only decides whether it says
+no. Set `ESTIMATES_AUTH_REQUIRED=true` and all of the following becomes real.
+
+A token is issued and used in **both** modes, because that is what lets the history
+log record who made a change rather than guessing.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/auth/login` | email + password → `{token, user, group, perms}` |
+| POST | `/auth/logout` | revoke this token |
+| GET | `/auth/session` | who this token belongs to, and what their group allows |
+| POST | `/auth/password` | change your own; revokes every other session |
+
+- Passwords are scrypt-hashed (stdlib, self-describing — see `app/security.py`); an
+  account with an empty hash cannot be signed into at all. **Only checked when
+  `ESTIMATES_AUTH_REQUIRED=true`.**
+- Tokens are 32 random bytes, stored only as their SHA-256.
+  `ESTIMATES_SESSION_TTL_HOURS` (default 12).
+- **Reads are gated as well as writes** (when the flag is on). The exceptions are
+  `/auth/*`, `/health` and `/aviq/image` — the last because a browser sends no
+  `Authorization` header for an `<img src>`, and that endpoint carries no data of
+  ours. With the flag off, a caller with no token falls back to the `X-User-Email`
+  header and then to the default account, so curl and Swagger keep working.
+- Permissions come from the caller's **group**: `editProposals` gates proposal
+  writes, `editItems` the catalog, `propVis` narrows the proposal list to the
+  caller's own, and Settings/Users are Manager-only. Enforced only when the flag
+  is on; displayed either way.
+- Attribution comes from the token: a status change is logged against whoever pressed
+  it, not the proposal's owner, and a proposal is owned by whoever created it.
+- Once a proposal is `accepted` or `completed` its salesperson is fixed — 409 on any
+  attempt to move it, through either `PATCH` or `sync`. **This one is enforced in
+  both modes**: it is a business rule about the record, not an access control.
+
+> **Development password.** `ESTIMATES_SEED_PASSWORDS=true` (default) gives seeded
+> accounts the password `estimates` so the demo data can be signed into. It only
+> fills in accounts that have none. Turn it off for anything resembling production.
 
 ## Configuration
 

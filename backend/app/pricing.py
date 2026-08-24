@@ -43,9 +43,31 @@ def round2(n: float) -> float:
     return round(n * 100) / 100
 
 
-def line_cat(product: dict[str, Any] | None) -> str:
-    """Which bucket a line falls in, from its product's catalog category."""
+BUCKETS = ("parts", "labor", "fees")
+
+
+def line_cat(product: dict[str, Any] | None, line: dict[str, Any] | None = None) -> str:
+    """Which bucket a line falls in — parts, labor or fees.
+
+    Three ways to know, in priority order, and the order is the whole point:
+
+    1. **The line's own catalog snapshot.** A quoted line remembers the bucket it was
+       quoted in. Re-deriving it from today's catalog would move money between
+       buckets on a proposal that has already been sent — reorganise the rate card in
+       March and February's accepted quote silently reprices, with labour becoming
+       discountable on a deal that was closed on the basis that it was not.
+    2. ``bucket`` resolved live from the custom catalog tree, for lines added before
+       snapshots existed. A product filed under "Labor › Programming" carries neither
+       ``co-labor`` nor ``co-fees`` as its category, so the id alone is not enough.
+    3. The literal category id, for the three roots and the oldest records.
+    """
+    if line:
+        snap = line.get("catalog")
+        if isinstance(snap, dict) and snap.get("bucket") in BUCKETS:
+            return snap["bucket"]
     if product:
+        if product.get("bucket") in BUCKETS:
+            return product["bucket"]
         if product.get("cat") == "co-labor":
             return "labor"
         if product.get("cat") == "co-fees":
@@ -53,16 +75,24 @@ def line_cat(product: dict[str, Any] | None) -> str:
     return "parts"
 
 
-def unit_cost(product: dict[str, Any] | None) -> float:
-    """Cost per unit — explicit cost if present, else derived from list price."""
-    if not product:
-        return 0.0
-    cost = product.get("cost")
-    if isinstance(cost, (int, float)):
-        return float(cost)
-    price = product.get("price")
-    if isinstance(price, (int, float)) and price:
-        return float(price) * DEFAULT_COST_RATIO
+def unit_cost(product: dict[str, Any] | None, line: dict[str, Any] | None = None) -> float:
+    """Cost per unit — explicit cost if present, else derived from list price.
+
+    The line's own catalog snapshot wins, for the same reason it wins in
+    ``line_cat``: it records what the item cost when it was quoted. It is also the
+    ONLY source once AV-iQ items stop being stored — the catalog row a proposal was
+    built from does not exist locally, so without the snapshot a closed deal's margin
+    would silently collapse to 100%.
+    """
+    for src in (line.get("catalog") if isinstance(line, dict) else None, product):
+        if not isinstance(src, dict):
+            continue
+        cost = src.get("cost")
+        if isinstance(cost, (int, float)):
+            return float(cost)
+        price = src.get("price")
+        if isinstance(price, (int, float)) and price:
+            return float(price) * DEFAULT_COST_RATIO
     return 0.0
 
 
@@ -98,7 +128,7 @@ def pricing_totals(record: dict[str, Any], resolve: ProductResolver) -> dict[str
     for area in record.get("areas") or []:
         for it in area_lines(area):
             product = resolve(it.get("p"))
-            gross[line_cat(product)] += _line_total(it)
+            gross[line_cat(product, it)] += _line_total(it)
             if product and product.get("price") and product["price"] > it.get("sell", 0):
                 line_given += (product["price"] - it.get("sell", 0)) * it.get("qty", 0)
 
@@ -152,7 +182,7 @@ def profit_totals(record: dict[str, Any], resolve: ProductResolver) -> dict[str,
     for area in record.get("areas") or []:
         for it in area_lines(area):
             product = resolve(it.get("p"))
-            cost[line_cat(product)] += unit_cost(product) * it.get("qty", 0)
+            cost[line_cat(product, it)] += unit_cost(product, it) * it.get("qty", 0)
 
     cats = []
     for cat in PRICE_CATS:

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .. import constants as C
 from .. import models, schemas
 from ..database import get_db
+from .auth import require_group
 from .auth import current_user
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -44,7 +45,8 @@ def get_tax(db: Session = Depends(get_db)):
 
 
 @router.put("/tax")
-def set_tax(body: schemas.ConfigUpdate, db: Session = Depends(get_db)):
+def set_tax(body: schemas.ConfigUpdate, db: Session = Depends(get_db),
+            user: models.User = Depends(require_group("Manager", label="company settings"))):
     v = body.value
     if v.get("basis") and v["basis"] not in {"client", "company", "manual"}:
         raise HTTPException(422, "basis must be client | company | manual")
@@ -57,7 +59,8 @@ def get_catalog_settings(db: Session = Depends(get_db)):
 
 
 @router.put("/catalog")
-def set_catalog_settings(body: schemas.ConfigUpdate, db: Session = Depends(get_db)):
+def set_catalog_settings(body: schemas.ConfigUpdate, db: Session = Depends(get_db),
+                         user: models.User = Depends(require_group("Manager", label="company settings"))):
     v = body.value
     if v.get("sellBasis") and v["sellBasis"] not in {"msrp", "markup"}:
         raise HTTPException(422, "sellBasis must be msrp | markup")
@@ -70,7 +73,8 @@ def get_proposal_defaults(db: Session = Depends(get_db)):
 
 
 @router.put("/proposals")
-def set_proposal_defaults(body: schemas.ConfigUpdate, db: Session = Depends(get_db)):
+def set_proposal_defaults(body: schemas.ConfigUpdate, db: Session = Depends(get_db),
+                          user: models.User = Depends(require_group("Manager", label="company settings"))):
     v = body.value
     if v.get("expiry") and v["expiry"] not in {o["id"] for o in C.EXPIRY_OPTIONS}:
         raise HTTPException(422, "expiry must be an EXPIRY_OPTIONS id")
@@ -83,7 +87,8 @@ def get_company(db: Session = Depends(get_db)):
 
 
 @router.put("/company")
-def set_company(body: schemas.ConfigUpdate, db: Session = Depends(get_db)):
+def set_company(body: schemas.ConfigUpdate, db: Session = Depends(get_db),
+                user: models.User = Depends(require_group("Manager", label="company settings"))):
     return _put(db, "company", body.value)
 
 

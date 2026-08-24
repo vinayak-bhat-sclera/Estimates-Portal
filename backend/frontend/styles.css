@@ -1523,13 +1523,6 @@ button.avatar { border: 0; padding: 0; font-family: inherit; cursor: pointer; }
 @media (max-width: 620px) {
   .formgrid--2, .formgrid--3 { grid-template-columns: 1fr; }
 }
-/* Person / Company. A radiogroup, not a segmented control: it decides what the
-   record IS, and the two are mutually exclusive answers to one question. */
-.kindpick { display: flex; justify-content: center; gap: var(--space-6); margin-block-end: var(--space-5); }
-.kindpick .check { gap: var(--space-2); }
-.kindpick input { border-radius: var(--radius-circle); }
-.kindpick input:checked::after { clip-path: none; border-radius: var(--radius-circle); inset: 25%; }
-
 /* One option. A real radio drives it — visually hidden, not removed, so the group
    is a radiogroup to a screen reader and arrow keys work — with the tick drawn by
    the sibling span. A div with aria-selected would have neither. */

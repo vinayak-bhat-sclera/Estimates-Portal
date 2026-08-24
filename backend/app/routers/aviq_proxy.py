@@ -7,15 +7,17 @@ the Basic-auth credentials server-side. Each endpoint maps to one AV-iQ call.
 from __future__ import annotations
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
-from .. import aviq
+from .. import aviq, models
+from ..database import get_db
+from .auth import current_user
 
 router = APIRouter(prefix="/aviq", tags=["catalog · av-iq"])
 
 
 @router.get("/status")
-def status():
+def status(user: models.User = Depends(current_user)):
     """Whether the proxy can call out, and if not, exactly which settings are still
     unset. Names only — no value of a credential is ever returned here."""
     from ..config import settings
@@ -84,7 +86,8 @@ async def image(src: str = Query(..., description="Absolute AV-iQ image URL")):
 
 
 @router.get("/categories")
-async def categories(tier: str = Query("tier1"), id_list: str | None = Query(None, alias="idList")):
+async def categories(tier: str = Query("tier1"), id_list: str | None = Query(None, alias="idList"),
+               user: models.User = Depends(current_user)):
     params = {"option": tier}
     if id_list:
         params["IDList"] = id_list
@@ -92,7 +95,8 @@ async def categories(tier: str = Query("tier1"), id_list: str | None = Query(Non
 
 
 @router.get("/brands")
-async def brands(category_id: str | None = Query(None, alias="categoryId")):
+async def brands(category_id: str | None = Query(None, alias="categoryId"),
+           user: models.User = Depends(current_user)):
     params = {"Category_ID": category_id} if category_id else {}
     return await _call("getmanufacturersjson", params, aviq.map_brand)
 
@@ -104,7 +108,7 @@ async def products(
     keyword: str | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(24, ge=1, le=100, alias="pageSize"),
-):
+             user: models.User = Depends(current_user)):
     params: dict = {"option": option, "pgsize": page_size, "pgnum": page}
     if id:
         params["ID"] = id
@@ -114,7 +118,8 @@ async def products(
 
 
 @router.get("/products/{aviq_id}")
-async def product_detail(aviq_id: str):
+async def product_detail(aviq_id: str,
+                   user: models.User = Depends(current_user)):
     """Header + images + specs + features + relations, gathered like the prototype's
     ``loadProductDetail`` (soft-failing on the optional panels)."""
     if not aviq.aviq_ready():

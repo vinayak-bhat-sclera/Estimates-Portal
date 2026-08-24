@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from . import constants as C
 from . import models, seed_data as S
+from .config import settings
 from .records import blank_proposal, default_group_perms, make_area, make_item, new_option
 
 
@@ -63,21 +64,26 @@ def _build_record(row: dict) -> dict:
 
 
 def seed_all(db: Session) -> None:
-    # Categories: company first, then AV-iQ seed.
+    """Populate an empty database.
+
+    NOTHING FROM AV-iQ IS SEEDED. Their categories and products are fetched live on
+    every request and never stored — see ``aviq.py``. The two tables here hold the
+    company's own catalog and nothing else: the category tree, and the Custom Parts /
+    Labor / Fees items filed in it.
+
+    What a proposal needs from an AV-iQ product after it has been quoted travels on
+    the line itself, as a catalog snapshot — see ``services.stamp_snapshots``. That is
+    what lets a proposal keep its prices and its margin when the item is renamed,
+    repriced or withdrawn, and it is why nothing has to be kept here to make the
+    existing proposals total correctly.
+    """
+    # The company category tree. Its roots and their pricing buckets are the ones
+    # seed_custom_catalog() guarantees, so this only fills in name and icon.
     for i, cat in enumerate(S.COMPANY_CATEGORIES):
         db.add(models.Category(id=cat["id"], name=cat["name"], icon=cat["icon"],
-                               is_company=True, sort=i))
-    for i, cat in enumerate(S.AVIQ_CATEGORIES):
-        db.add(models.Category(id=cat["id"], name=cat["name"], icon=cat["icon"],
-                               count=cat["count"], is_company=False, sort=100 + i))
+                               is_company=True, sort=i, source="local"))
 
-    # Products: AV-iQ seed + company catalog.
-    for p in S.PRODUCTS:
-        db.add(models.Product(
-            id=p["id"], cat=p["cat"], mfr=p["mfr"], name=p["name"], sku=p["sku"],
-            price=p.get("price"), msrp=p.get("msrp"), cost=p.get("cost"),
-            stock=p.get("stock", "in"), qty=p.get("qty", 0), icon=p.get("icon", ""),
-            lead=p.get("lead", ""), is_company=False))
+    # The company's own items. AV-iQ's are deliberately absent.
     for p in S.COMPANY_PRODUCTS:
         db.add(models.Product(
             id=p["id"], cat=p["cat"], mfr=p["mfr"], name=p["name"], sku=p["sku"],
@@ -135,6 +141,62 @@ def seed_all(db: Session) -> None:
             on=row.get("on"), mod=row.get("mod", ""), record=_build_record(row)))
 
     db.commit()
+
+
+# The three roots the product ships with, and the pricing bucket each one carries.
+CUSTOM_ROOTS = [
+    ("co-custom", "Custom Parts", "parts", "ic-rack", 10),
+    ("co-labor",  "Labor",        "labor", "ic-settings", 20),
+    ("co-fees",   "Fees",         "fees",  "ic-doc", 30),
+]
+
+
+def seed_custom_catalog(db: Session) -> int:
+    """Make sure the company catalog roots exist and carry their pricing bucket.
+
+    Idempotent and additive: it only inserts roots that are missing, so it can run on
+    every startup without touching a tree someone has since built out. The bucket is
+    fixed here rather than inferred from the id, because ids stop being meaningful the
+    moment a tier is added below one.
+    """
+    made = 0
+    for cid, name, kind, icon, sort in CUSTOM_ROOTS:
+        row = db.get(models.Category, cid)
+        if row is not None:
+            # Already there from the original seed — just make sure it carries the
+            # tree columns, which rows written before the merge do not.
+            if not row.kind or row.kind == "parts" and kind != "parts":
+                row.kind = kind
+            row.is_company = True
+            continue
+        db.add(models.Category(id=cid, parent_id=None, name=name, kind=kind,
+                               icon=icon, sort=sort, is_company=True, source="local"))
+        made += 1
+    if made:
+        db.commit()
+    return made
+
+
+def seed_passwords(db: Session) -> int:
+    """Give seeded accounts a password so the demo data can be signed into.
+
+    DEVELOPMENT ONLY, and narrow on purpose: it only ever touches rows whose
+    ``password_hash`` is empty, so it can never overwrite one a person has set. Turn
+    ``ESTIMATES_SEED_PASSWORDS`` off and accounts arrive with no password, which
+    means they cannot be signed into until one is set — the correct production
+    behaviour, and the reason this is a flag rather than a fixture.
+    """
+    if not settings.seed_passwords or not settings.seed_password:
+        return 0
+    from . import security
+    n = 0
+    for u in db.scalars(select(models.User)).all():
+        if not u.password_hash:
+            u.password_hash = security.hash_password(settings.seed_password)
+            n += 1
+    if n:
+        db.commit()
+    return n
 
 
 def is_empty(db: Session) -> bool:

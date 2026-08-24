@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class ORMModel(BaseModel):
@@ -46,6 +46,8 @@ class ProductCreate(ProductBase):
 
 
 class ProductUpdate(BaseModel):
+    """Every editable column. ``icon`` and ``lead`` were missing, which meant the two
+    fields the catalog card actually shows could be set on create and never changed."""
     cat: str | None = None
     mfr: str | None = None
     name: str | None = None
@@ -55,6 +57,8 @@ class ProductUpdate(BaseModel):
     cost: float | None = None
     stock: str | None = None
     qty: int | None = None
+    icon: str | None = None
+    lead: str | None = None
     blurb: str | None = None
 
 
@@ -117,6 +121,19 @@ class LocationOut(ORMModel):
 
 
 class ClientBase(BaseModel):
+    """A client: the named person a proposal is addressed to.
+
+    There is no longer a second "company" kind. A client is always a person — the
+    contact the proposal is sent to — and ``company`` is the organisation they buy on
+    behalf of, carried on every record as an optional line. That is the frontend's
+    model, and having two shapes on one side and one on the other is how a
+    "company" client ends up rendering as a blank name.
+
+    Required: a first name, an email and a phone. The name is what the proposal is
+    addressed to; the other two are how it gets there, and a proposal is something
+    you send. ``kind`` is retained at ``person`` so existing stored records and API
+    clients keep the shape they already have.
+    """
     kind: Literal["person", "company"] = "person"
     first: str = ""
     last: str = ""
@@ -125,6 +142,19 @@ class ClientBase(BaseModel):
     phone: str = ""
     cc_proposals: str = ""
     cc_invoices: str = ""
+
+    @model_validator(mode="after")
+    def _required_fields(self):
+        missing: list[str] = []
+        if not (self.first or "").strip():
+            missing.append("a first name")
+        if not (self.email or "").strip():
+            missing.append("an email address")
+        if not (self.phone or "").strip():
+            missing.append("a phone number")
+        if missing:
+            raise ValueError("A client needs " + ", ".join(missing) + ".")
+        return self
 
 
 class ClientCreate(ClientBase):
@@ -155,6 +185,40 @@ class CoverImageOut(ORMModel):
     src: str | None = None
 
 
+# ── Custom (company) catalog ────────────────────────────────────────────────────
+class CustomCategoryOut(ORMModel):
+    id: str
+    parent_id: str | None = None
+    name: str
+    # parts | labor | fees — the pricing bucket for the whole branch.
+    kind: str = "parts"
+    icon: str = ""
+    sort: int = 0
+    source: str = "local"
+    source_id: str | None = None
+    # Items filed directly here, and everything the branch holds beneath it.
+    count: int = 0
+    total_count: int = 0
+    children: list["CustomCategoryOut"] = []
+
+
+class CustomCategoryCreate(BaseModel):
+    name: str
+    parent_id: str | None = None
+    icon: str | None = None
+    sort: int | None = None
+    # Only read for a new ROOT. A child inherits its parent's bucket, and letting it
+    # declare one would be a way to make labour discountable by filing it a level down.
+    kind: str | None = None
+
+
+class CustomCategoryUpdate(BaseModel):
+    name: str | None = None
+    icon: str | None = None
+    sort: int | None = None
+    parent_id: str | None = None
+
+
 # ── Proposals ───────────────────────────────────────────────────────────────────
 class ProposalRow(ORMModel):
     id: int
@@ -181,6 +245,9 @@ class ProposalVersionMeta(ORMModel):
     created_at: datetime
     actor: str = ""
     label: str = "Saved"
+    # The proposal's status when this was taken. Snapshots are one per stage, so this
+    # is what pairs a snapshot with the log entry that opened its stage.
+    stage: str = ""
     title: str = ""
     customer: str = ""
     status: str = ""
@@ -295,7 +362,29 @@ class ProfileUpdate(BaseModel):
 # ── Auth ────────────────────────────────────────────────────────────────────────
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str = ""     # prototype has no real auth; any password is accepted
+    password: str
+    # Only read when auth_required is off AND the address is new, where the prototype
+    # created an account rather than refusing. Ignored otherwise.
+    name: str | None = None
+
+
+class LoginOut(BaseModel):
+    """The only response that ever carries a token — sign-in. ``/auth/session``
+    reuses the shape with an empty one, because the client already holds the only
+    copy and re-sending it would put it in another log."""
+    token: str = ""
+    expires_at: datetime | None = None
+    user: UserOut | None = None
+    # What the caller's GROUP allows, sent with the identity so the UI can hide what
+    # the API would refuse anyway. The API refuses it regardless — this is for the
+    # interface, never the enforcement.
+    perms: dict[str, Any] = {}
+    group: str = ""
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str
 
 
 class SessionOut(BaseModel):

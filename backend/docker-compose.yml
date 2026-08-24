@@ -1,0 +1,43 @@
+# PostgreSQL for Estimates.
+#
+#   docker compose up -d db      start it
+#   docker compose logs -f db    watch it
+#   docker compose down          stop it (data survives)
+#   docker compose down -v       stop it and DELETE the data
+#
+# The volume is what makes the difference between the two `down` forms, so the
+# destructive one has to be typed deliberately.
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: estimates-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: estimates
+      POSTGRES_PASSWORD: estimates
+      POSTGRES_DB: estimates
+      # Deterministic collation, so ORDER BY on a name sorts the same on every
+      # machine that runs this — a locale difference here is a test that passes for
+      # one developer and fails for another.
+      LANG: C.UTF-8
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    ports:
+      # 5433 on the host, not 5432. This machine already runs a PostgreSQL on 5432,
+      # and binding both means connections from the host reach whichever won the
+      # race — which presents as "password authentication failed for user
+      # estimates" against a server that has never heard of that user. The
+      # container is unchanged internally; only the host-side port moves.
+      - "5433:5432"
+    volumes:
+      - estimates-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # `pg_isready` returns true while the server is still doing first-run setup,
+      # so an actual query is the only honest readiness check.
+      test: ["CMD-SHELL", "psql -U estimates -d estimates -c 'select 1' >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+volumes:
+  estimates-pgdata:

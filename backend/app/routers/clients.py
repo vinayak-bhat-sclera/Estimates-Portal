@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas, services
 from ..database import get_db
+from .auth import require_perm
 
 router = APIRouter(prefix="/clients", tags=["clients"])
 
@@ -49,9 +50,39 @@ def list_clients(q: str | None = None, db: Session = Depends(get_db)):
     return out
 
 
+def _missing_fields(row: dict) -> str | None:
+    """The rule, in one place: a first name, an email and a phone.
+
+    A client is always a person now — the named contact a proposal is addressed to —
+    with ``company`` an optional line on the same record rather than a second kind.
+    The name is what the proposal is addressed to; the email and phone are how it
+    gets there, and a client with no way to be reached is one you cannot finish the
+    job for.
+    """
+    missing: list[str] = []
+    if not str(row.get("first") or "").strip():
+        missing.append("a first name")
+    if not str(row.get("email") or "").strip():
+        missing.append("an email address")
+    if not str(row.get("phone") or "").strip():
+        missing.append("a phone number")
+    return ("needs " + ", ".join(missing)) if missing else None
+
+
 @router.put("/sync")
-def sync_clients(body: list[dict], db: Session = Depends(get_db)):
-    """Mirror clients + their locations from the frontend (upsert by id, delete missing)."""
+def sync_clients(body: list[dict], db: Session = Depends(get_db),
+                 user: models.User = Depends(require_perm("editProposals", label="editing proposals"))):
+    """Mirror clients + their locations from the frontend (upsert by id, delete missing).
+
+    The required-field rule is enforced here too, not only on ``POST /clients``: this
+    is the path the app actually writes through, so a rule that skipped it would only
+    ever apply to callers who were not the product.
+    """
+    for row in body:
+        problem = _missing_fields(row)
+        if problem:
+            raise HTTPException(
+                422, f"Client {row.get('id') or '(new)'}: {problem}")
     ids = set()
     loc_ids = set()
     for row in body:
@@ -102,7 +133,8 @@ def get_client(client_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("", response_model=schemas.ClientOut, status_code=201)
-def create_client(body: schemas.ClientCreate, db: Session = Depends(get_db)):
+def create_client(body: schemas.ClientCreate, db: Session = Depends(get_db),
+                  user: models.User = Depends(require_perm("editProposals", label="editing proposals"))):
     c = models.Client(id=_next_id(db, "c", models.Client, "id"), **body.model_dump())
     db.add(c)
     db.commit()
@@ -111,7 +143,8 @@ def create_client(body: schemas.ClientCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/{client_id}", response_model=schemas.ClientOut)
-def update_client(client_id: str, body: schemas.ClientBase, db: Session = Depends(get_db)):
+def update_client(client_id: str, body: schemas.ClientBase, db: Session = Depends(get_db),
+                  user: models.User = Depends(require_perm("editProposals", label="editing proposals"))):
     c = db.get(models.Client, client_id)
     if not c:
         raise HTTPException(404, "Client not found")
@@ -123,7 +156,8 @@ def update_client(client_id: str, body: schemas.ClientBase, db: Session = Depend
 
 
 @router.delete("/{client_id}", status_code=204)
-def delete_client(client_id: str, db: Session = Depends(get_db)):
+def delete_client(client_id: str, db: Session = Depends(get_db),
+                  user: models.User = Depends(require_perm("editProposals", label="editing proposals"))):
     c = db.get(models.Client, client_id)
     if not c:
         raise HTTPException(404, "Client not found")
@@ -140,7 +174,8 @@ def list_locations(client_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{client_id}/locations", response_model=schemas.LocationOut, status_code=201)
-def add_location(client_id: str, body: schemas.LocationBase, db: Session = Depends(get_db)):
+def add_location(client_id: str, body: schemas.LocationBase, db: Session = Depends(get_db),
+                 user: models.User = Depends(require_perm("editProposals", label="editing proposals"))):
     if not db.get(models.Client, client_id):
         raise HTTPException(404, "Client not found")
     l = models.Location(id=_next_id(db, "l", models.Location, "id"), client=client_id,

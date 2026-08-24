@@ -4,6 +4,8 @@ normalisePerms) from the prototype.
 """
 from __future__ import annotations
 
+import re
+
 import itertools
 from typing import Any
 
@@ -128,6 +130,19 @@ def normalise_perms(p: dict[str, Any]) -> dict[str, Any]:
         if not moved:
             break
     return p
+
+
+def name_from_email(email: str) -> str:
+    """A display name from an address — the port of the prototype's nameFromEmail().
+
+    Used only when signing in with ``auth_required`` off, where an unknown address
+    joins the directory rather than being refused. Splits on the separators people
+    actually put in work addresses, so "rahul.colin-nazareth@" becomes
+    "Rahul Colin Nazareth".
+    """
+    local = (email or "").split("@")[0]
+    words = [w for w in re.split(r"[._+\-]+", local) if w]
+    return " ".join(w[0].upper() + w[1:] for w in words) or (email or "")
 
 
 def default_group_perms(group: str) -> dict[str, Any]:

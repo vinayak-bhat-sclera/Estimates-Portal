@@ -12,22 +12,45 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from .database import Base
+from .database import Base, JSONType
 
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# Every timestamp column. `timezone=True` maps to TIMESTAMPTZ on PostgreSQL, which
+# stores an absolute instant and hands it back aware. SQLite has no such type and
+# returns naive datetimes for the same values, which is why this codebase grew an
+# `_as_utc()` helper in three separate modules to stop `aware - naive` raising at
+# runtime. On Postgres that whole class of bug does not arise.
+TS = DateTime(timezone=True)
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # CATALOG
 # ═══════════════════════════════════════════════════════════════════════════════
 class Category(Base):
-    """Company (``co-*``) and AV-iQ seed categories. ``count`` is the marketing
-    tally the landing page shows; company categories compute it from products."""
+    """Every catalog category, of both kinds, in one table.
+
+    ``is_company`` is the discriminator:
+
+    * **True** — the company's own catalog, and the only catalog this system stores.
+      A TREE: Custom Parts, Labor and Fees are fixed roots and ``parent_id`` hangs any
+      depth beneath them, so "Labor" can hold "Programming" and that can hold more.
+    * **False** — AV-iQ's top tier, kept purely as the offline fallback the catalog
+      falls back to when the live API cannot be reached. Nothing here is authoritative;
+      AV-iQ is fetched live on every request and never persisted.
+
+    ``kind`` is the pricing bucket — parts / labor / fees — denormalised onto every
+    node from its branch root, so the pricing engine never walks the tree mid-total.
+    It is inherited on create and cannot be set on a child: labour is the bucket a
+    discount may not touch, and a sub-category free to name its own bucket would be a
+    way to make labour discountable by filing it one level down.
+    """
     __tablename__ = "categories"
 
     id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -36,6 +59,22 @@ class Category(Base):
     count: Mapped[int] = mapped_column(Integer, default=0)
     is_company: Mapped[bool] = mapped_column(Boolean, default=False)
     sort: Mapped[int] = mapped_column(Integer, default=0)
+
+    # ── The company tree ────────────────────────────────────────────────────────
+    parent_id: Mapped[str | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="CASCADE"), nullable=True, index=True)
+    # parts | labor | fees — the pricing bucket for this whole branch.
+    kind: Mapped[str] = mapped_column(String, default="parts", index=True)
+
+    # ``portal`` marks a row brought over by the one-time import, so a re-run updates
+    # it instead of duplicating it. Anything made here afterwards is ``local``.
+    source: Mapped[str] = mapped_column(String, default="local")
+    source_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+
+    children: Mapped[list["Category"]] = relationship(
+        back_populates="parent", cascade="all, delete-orphan", order_by="Category.sort")
+    parent: Mapped["Category | None"] = relationship(
+        back_populates="children", remote_side="Category.id")
 
 
 class Product(Base):
@@ -57,7 +96,14 @@ class Product(Base):
     lead: Mapped[str] = mapped_column(String, default="")
     blurb: Mapped[str] = mapped_column(Text, default="")
     is_company: Mapped[bool] = mapped_column(Boolean, default=False)
-    specs: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    specs: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
+
+    # Where this row came from. ``portal`` marks a row brought over by the importer,
+    # keyed by the portal's own id so a re-run UPDATES it instead of inserting a
+    # second copy — the difference between an import you can repeat and one you can
+    # only ever do once. Everything made here afterwards is ``local``.
+    source: Mapped[str] = mapped_column(String, default="local", index=True)
+    source_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
 
 
 class Supplier(Base):
@@ -135,8 +181,26 @@ class Proposal(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)         # human proposal number
     title: Mapped[str] = mapped_column(String, default="New Proposal")
+
+    # ── The names as QUOTED ─────────────────────────────────────────────────────
+    # Kept as text on purpose, for the same reason a line item keeps a catalog
+    # snapshot: a proposal is a record of what the customer was sent. Rename a
+    # salesperson or a client afterwards and last quarter's accepted quote should
+    # still say who sent it and to whom.
     customer: Mapped[str] = mapped_column(String, default="")
     owner: Mapped[str] = mapped_column(String, default="")
+
+    # ── The links, for JOINing ──────────────────────────────────────────────────
+    # A name is not a key. Before these existed, "proposals by salesperson" was a
+    # string match that broke the moment somebody married, and the client link lived
+    # only inside the JSON record where no report could reach it. Nullable because a
+    # proposal can legitimately precede its client being chosen, and ON DELETE SET
+    # NULL because deleting a user must never delete their proposals.
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    client_id: Mapped[str | None] = mapped_column(
+        ForeignKey("clients.id", ondelete="SET NULL"), nullable=True, index=True)
+
     status: Mapped[str] = mapped_column(String, default="draft", index=True)
     value: Mapped[float | None] = mapped_column(Float, nullable=True)
 
@@ -146,9 +210,9 @@ class Proposal(Base):
     on: Mapped[str | None] = mapped_column(String, nullable=True)         # date the status happened
     mod: Mapped[str] = mapped_column(String, default="")                  # last-touched, list sort
 
-    record: Mapped[dict] = mapped_column(JSON, default=dict)
+    record: Mapped[dict] = mapped_column(JSONType, default=dict)
 
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(TS, default=_utcnow, onupdate=_utcnow)
 
     # Named `snapshots`, not `versions`: the response schema has a `versions` field,
     # and a relationship of the same name would be pulled in whole — every snapshot
@@ -183,16 +247,20 @@ class ProposalVersion(Base):
     # version and a milestone can be read on one timeline. ``created_at`` is the
     # machine time, used for ordering and for the coalescing window.
     at: Mapped[str] = mapped_column(String, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(TS, default=_utcnow, index=True)
     actor: Mapped[str] = mapped_column(String, default="")
     label: Mapped[str] = mapped_column(String, default="Saved")
     digest: Mapped[str] = mapped_column(String, default="", index=True)
 
-    # May a later autosave fold into this row, replacing what it holds? True only
-    # for a snapshot of a state produced DURING an editing burst — the states a
-    # burst begins from are closed to folding, so the first edit of a session can
-    # never overwrite the last thing anyone would want to go back to. See
-    # ``versions.capture``.
+    # The proposal's status when this was taken. Snapshots are keyed to the STAGE
+    # they belong to: everything done while a proposal sits in Draft folds into one
+    # Draft snapshot, and moving to Submitted opens a new one. That is what makes the
+    # history a list of stages rather than a list of keystrokes.
+    stage: Mapped[str] = mapped_column(String, default="", index=True)
+
+    # May a later autosave fold into this row, replacing what it holds? False for
+    # anything captured deliberately — a status change, a revert — so the moment a
+    # stage BEGAN is never overwritten by the edits that followed it.
     coalescable: Mapped[bool] = mapped_column(Boolean, default=False)
 
     title: Mapped[str] = mapped_column(String, default="")
@@ -201,7 +269,7 @@ class ProposalVersion(Base):
     status: Mapped[str] = mapped_column(String, default="")
     value: Mapped[float | None] = mapped_column(Float, nullable=True)
 
-    record: Mapped[dict] = mapped_column(JSON, default=dict)
+    record: Mapped[dict] = mapped_column(JSONType, default=dict)
 
     proposal: Mapped["Proposal"] = relationship(back_populates="snapshots")
 
@@ -225,6 +293,36 @@ class User(Base):
     office: Mapped[str] = mapped_column(String, default="")
     tz: Mapped[str] = mapped_column(String, default="")
 
+    # scrypt, self-describing — see app/security.py. Empty means the account cannot
+    # be signed into at all, which is the correct state for an invited user who has
+    # not set one yet, and for every seeded row when password seeding is off.
+    password_hash: Mapped[str] = mapped_column(String, default="")
+    password_set_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+
+    sessions: Mapped[list["Session"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan")
+
+
+class Session(Base):
+    """One signed-in browser.
+
+    Only the SHA-256 of the token is kept: the token itself lives in the client and
+    nowhere else, so a copy of this table does not let anyone act as its users.
+    Rows are deleted on sign-out and swept once expired — an expired row left behind
+    is a session someone believes is gone.
+    """
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token_hash: Mapped[str] = mapped_column(String, unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+    created_at: Mapped[datetime] = mapped_column(TS, default=_utcnow)
+    expires_at: Mapped[datetime] = mapped_column(TS, index=True)
+    last_seen: Mapped[datetime] = mapped_column(TS, default=_utcnow)
+
+    user: Mapped["User"] = relationship(back_populates="sessions")
+
 
 class GroupPerm(Base):
     """One user group's permission set. ``perms`` is the flat {key: bool|str} map the
@@ -233,7 +331,7 @@ class GroupPerm(Base):
     __tablename__ = "group_perms"
 
     group: Mapped[str] = mapped_column(String, primary_key=True)       # Manager|Office|...
-    perms: Mapped[dict] = mapped_column(JSON, default=dict)
+    perms: Mapped[dict] = mapped_column(JSONType, default=dict)
 
 
 class Config(Base):
@@ -242,4 +340,4 @@ class Config(Base):
     __tablename__ = "config"
 
     key: Mapped[str] = mapped_column(String, primary_key=True)
-    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    value: Mapped[dict] = mapped_column(JSONType, default=dict)
