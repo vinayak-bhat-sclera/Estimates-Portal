@@ -39,6 +39,13 @@ class ProductBase(BaseModel):
     icon: str = ""
     lead: str = ""
     blurb: str = ""
+    recurring_service: bool = False
+    tax_exempt: bool = False
+    image_url: str = ""
+    sell_mode: str | None = None
+    sell_value: float | None = None
+    cost_mode: str | None = None
+    cost_value: float | None = None
 
 
 class ProductCreate(ProductBase):
@@ -60,6 +67,14 @@ class ProductUpdate(BaseModel):
     icon: str | None = None
     lead: str | None = None
     blurb: str | None = None
+    recurring_service: bool | None = None
+    tax_exempt: bool | None = None
+    image_url: str | None = None
+    # Send mode as null to drop the override and fall back to Settings › Catalog.
+    sell_mode: str | None = None
+    sell_value: float | None = None
+    cost_mode: str | None = None
+    cost_value: float | None = None
 
 
 class ProductOut(ORMModel):
@@ -76,6 +91,13 @@ class ProductOut(ORMModel):
     icon: str = ""
     lead: str = ""
     blurb: str = ""
+    recurring_service: bool = False
+    tax_exempt: bool = False
+    image_url: str = ""
+    sell_mode: str | None = None
+    sell_value: float | None = None
+    cost_mode: str | None = None
+    cost_value: float | None = None
     is_company: bool = False
     # Computed pricing (msrp/cost/sell/profitPct) attached by the router.
     pricing: dict[str, Any] | None = None
@@ -120,19 +142,41 @@ class LocationOut(ORMModel):
     oneLine: str | None = None
 
 
+# What each kind of client must carry. Kept as data so the rule is stated once and
+# the two enforcement points below cannot drift from each other.
+CLIENT_REQUIRED = {
+    "person":  [("first", "a first name")],
+    "company": [("company", "a company name")],
+}
+# How to reach them. A proposal is something you SEND, so this holds whatever the
+# client is.
+CLIENT_REQUIRED_ALWAYS = [("email", "an email address"), ("phone", "a phone number")]
+
+
+def missing_client_fields(get, kind: str) -> list[str]:
+    """Which required fields are blank, phrased for a sentence.
+
+    ``get`` is a callable so the same rule can read a Pydantic model or a raw dict —
+    the two write paths take different shapes and must not answer differently.
+    """
+    rules = CLIENT_REQUIRED.get(kind, CLIENT_REQUIRED["person"]) + CLIENT_REQUIRED_ALWAYS
+    return [label for field, label in rules if not str(get(field) or "").strip()]
+
+
 class ClientBase(BaseModel):
-    """A client: the named person a proposal is addressed to.
+    """A client: who a proposal is addressed to.
 
-    There is no longer a second "company" kind. A client is always a person — the
-    contact the proposal is sent to — and ``company`` is the organisation they buy on
-    behalf of, carried on every record as an optional line. That is the frontend's
-    model, and having two shapes on one side and one on the other is how a
-    "company" client ends up rendering as a blank name.
+    Two kinds, and exactly one of them applies to any record:
 
-    Required: a first name, an email and a phone. The name is what the proposal is
-    addressed to; the other two are how it gets there, and a proposal is something
-    you send. ``kind`` is retained at ``person`` so existing stored records and API
-    clients keep the shape they already have.
+    * **person** — a named individual. ``company`` is optional on this record: the
+      organisation they buy on behalf of, which is a line on the proposal rather than
+      who it is addressed to.
+    * **company** — an organisation. The company name is what the proposal is
+      addressed to, so it is required; ``first``/``last`` become the optional contact
+      inside it.
+
+    An email and a phone are required either way — a client with no way to be reached
+    is one you cannot finish the job for.
     """
     kind: Literal["person", "company"] = "person"
     first: str = ""
@@ -145,15 +189,10 @@ class ClientBase(BaseModel):
 
     @model_validator(mode="after")
     def _required_fields(self):
-        missing: list[str] = []
-        if not (self.first or "").strip():
-            missing.append("a first name")
-        if not (self.email or "").strip():
-            missing.append("an email address")
-        if not (self.phone or "").strip():
-            missing.append("a phone number")
+        missing = missing_client_fields(lambda f: getattr(self, f, ""), self.kind)
         if missing:
-            raise ValueError("A client needs " + ", ".join(missing) + ".")
+            noun = "A company" if self.kind == "company" else "A client"
+            raise ValueError(noun + " needs " + ", ".join(missing) + ".")
         return self
 
 

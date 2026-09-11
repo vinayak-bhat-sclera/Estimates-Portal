@@ -233,6 +233,28 @@ def list_full(db: Session = Depends(get_db), user: models.User = Depends(current
     return out
 
 
+def _link_client(db: Session, p: models.Proposal, record: dict) -> None:
+    """Point ``client_id`` at whoever the record names — or at nobody."""
+    cid = record.get("client") or None
+    if cid is not None and db.get(models.Client, cid) is None:
+        return                      # not a client we hold; leave the link as it was
+    p.client_id = cid
+
+
+def _link_owner(db: Session, p: models.Proposal) -> None:
+    """Match ``owner_id`` to the quoted owner name.
+
+    The name column stays authoritative for display — it is what the proposal was
+    quoted under and must not change retroactively. This is only the join key.
+    """
+    if not p.owner:
+        p.owner_id = None
+        return
+    u = db.scalars(select(models.User).where(models.User.name == p.owner)).first()
+    if u is not None:
+        p.owner_id = u.id
+
+
 @router.put("/sync")
 def sync_proposals(body: list[dict], db: Session = Depends(get_db),
                    user: models.User = Depends(require_perm("editProposals",
@@ -275,6 +297,20 @@ def sync_proposals(body: list[dict], db: Session = Depends(get_db),
         p.on = row.get("on", p.on)
         p.mod = row.get("mod") or _now_stamp()
         p.record = record
+        # Keep the foreign keys in step with the record.
+        #
+        # `client_id` and `owner_id` were filled once by the SQLite -> PostgreSQL
+        # migration and then never touched again, so they froze at whatever was true
+        # that day. Reporting joins on both — /reporting/by-client and
+        # /reporting/by-salesperson are GROUP BYs over these columns — which means a
+        # proposal whose client was removed still counted towards that client, and
+        # one reassigned to another estimator still counted towards the first.
+        #
+        # Set from the record, which is the thing the app actually edits. Only to a
+        # row that exists: a dangling id would violate the FK and take the whole
+        # autosave down with it.
+        _link_client(db, p, record)
+        _link_owner(db, p)
         # The frontend does not know what AV-iQ said about a part; the server does,
         # and this is the moment it is still true. Additive — a line that already
         # carries a snapshot keeps the one it was quoted with.

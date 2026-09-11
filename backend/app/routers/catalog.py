@@ -6,7 +6,12 @@ AV-iQ tree, per-product computed pricing, price bands and stock status.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+import re
+import shutil
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -144,7 +149,12 @@ def create_product(body: schemas.ProductCreate, db: Session = Depends(get_db),
         id=pid, cat=body.cat, mfr=body.mfr, name=body.name, sku=body.sku,
         price=body.price, msrp=body.msrp or body.price, cost=body.cost,
         stock=body.stock, qty=body.qty, icon=body.icon, lead=body.lead,
-        blurb=body.blurb, is_company=_is_company_cat(db, body.cat))
+        blurb=body.blurb, is_company=_is_company_cat(db, body.cat),
+        recurring_service=body.recurring_service, tax_exempt=body.tax_exempt,
+        image_url=body.image_url,
+        sell_mode=_check_mode(body.sell_mode), sell_value=body.sell_value,
+        cost_mode=_check_mode(body.cost_mode), cost_value=body.cost_value)
+    services.materialise_pricing(p, services.catalog_settings(db))
     db.add(p)
     db.commit()
     db.refresh(p)
@@ -159,8 +169,16 @@ def update_product(product_id: str, body: schemas.ProductUpdate, db: Session = D
     if not p:
         raise HTTPException(404, "Product not found")
     fields = body.model_dump(exclude_unset=True)
+    for key in ("sell_mode", "cost_mode"):
+        if key in fields:
+            fields[key] = _check_mode(fields[key])
     for field, value in fields.items():
         setattr(p, field, value)
+    # A price rule that changed has to be re-applied here, not only on next read —
+    # `cost` and `price` are what the proposal engine and every report actually see.
+    if fields.keys() & {"sell_mode", "sell_value", "cost_mode", "cost_value",
+                        "price", "cost", "msrp"}:
+        services.materialise_pricing(p, services.catalog_settings(db))
     # Moving an item between categories can move it between catalogs — and can move
     # its pricing bucket with it, since the bucket comes from the category's branch.
     if "cat" in fields:
@@ -177,8 +195,140 @@ def delete_product(product_id: str, db: Session = Depends(get_db),
     p = db.get(models.Product, product_id)
     if not p:
         raise HTTPException(404, "Product not found")
+    image = p.image_url
     db.delete(p)
     db.commit()
+    _drop_upload(image)
+
+
+@router.post("/products/{product_id}/clone", response_model=schemas.ProductOut, status_code=201)
+def clone_product(product_id: str, db: Session = Depends(get_db),
+                  user: models.User = Depends(require_perm("editItems", label="editing catalog items"))):
+    """Copy an item into a new one — the ⋮ menu's "Clone Item".
+
+    The clone is always a COMPANY item, whatever it was copied from. Cloning an AV-iQ
+    product is how you start from a real part and adjust it, and the result is yours;
+    filing it back under AV-iQ would put a row we invented into a catalog we only
+    mirror, where the next sync would fight it.
+
+    ``source`` is deliberately not carried across for the same reason: a clone of a
+    Portal item is not that Portal item, and inheriting its ``source_id`` would make
+    the import treat the two as one row and overwrite the edit.
+    """
+    src = db.get(models.Product, product_id)
+    if not src:
+        raise HTTPException(404, "Product not found")
+
+    copy = models.Product(
+        id=_next_company_id(db), cat=src.cat, mfr=src.mfr, name=_copy_name(src.name),
+        sku=src.sku, price=src.price, msrp=src.msrp, cost=src.cost, stock=src.stock,
+        qty=src.qty, icon=src.icon, lead=src.lead, blurb=src.blurb,
+        image_url=src.image_url, recurring_service=src.recurring_service,
+        tax_exempt=src.tax_exempt, sell_mode=src.sell_mode, sell_value=src.sell_value,
+        cost_mode=src.cost_mode, cost_value=src.cost_value,
+        specs=dict(src.specs or {}), is_company=True, source="local", source_id=None)
+
+    # An AV-iQ item cloned while sitting in an AV-iQ category has nowhere company-side
+    # to land, so it goes to Custom Parts — visible and editable, rather than filed
+    # into a branch the company catalog never shows.
+    if not _is_company_cat(db, copy.cat):
+        copy.cat = "co-custom"
+
+    db.add(copy)
+    db.commit()
+    db.refresh(copy)
+    services.forget_buckets()
+    return _serialize(copy, services.catalog_settings(db))
+
+
+def _copy_name(name: str) -> str:
+    """"Shure SM58" -> "Shure SM58 (Copy)"; a second clone gets "(Copy 2)".
+
+    Counted from the name being copied rather than from the catalog, so cloning a
+    clone reads as a sequence instead of producing two rows both called "(Copy)".
+    """
+    base = (name or "Untitled").strip()
+    m = re.match(r"^(.*)\s\(Copy(?:\s(\d+))?\)$", base)
+    if m:
+        return f"{m.group(1)} (Copy {int(m.group(2) or 1) + 1})"
+    return f"{base} (Copy)"
+
+
+# Raster formats a browser will render inline. No SVG: it is a document that can carry
+# script, and these are served from our own origin.
+IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png",
+               "image/gif": ".gif", "image/webp": ".webp"}
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "uploads" / "products"
+
+
+def _drop_upload(url: str | None) -> None:
+    """Remove a file this server wrote. An absolute URL somebody typed in points at a
+    server that is not ours to delete on, so only our own path is touched."""
+    if url and url.startswith("/uploads/products/"):
+        (UPLOAD_DIR / Path(url).name).unlink(missing_ok=True)
+
+
+@router.post("/products/{product_id}/image", response_model=schemas.ProductOut)
+def upload_product_image(product_id: str, file: UploadFile = File(...),
+                         db: Session = Depends(get_db),
+                         user: models.User = Depends(require_perm("editItems", label="editing catalog items"))):
+    """Attach a picture to an item — the pencil on the product image.
+
+    The stored filename is generated, never taken from the upload. A caller controls
+    what they send, and a name like ``../../app/main.py`` is a path traversal; the
+    extension comes from the declared content type, checked against a list.
+    """
+    ext = IMAGE_TYPES.get((file.content_type or "").split(";")[0].strip().lower())
+    if not ext:
+        raise HTTPException(415, "Images only - JPEG, PNG, GIF or WebP.")
+
+    p = db.get(models.Product, product_id)
+    if not p:
+        raise HTTPException(404, "Product not found")
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"{uuid.uuid4().hex}{ext}"
+    dest = UPLOAD_DIR / name
+    with dest.open("wb") as out:
+        shutil.copyfileobj(file.file, out, length=64 * 1024)
+
+    # Checked after writing rather than before: `size` is not populated by every
+    # client, and trusting a declared length is how an upload limit gets bypassed.
+    if dest.stat().st_size > MAX_IMAGE_BYTES:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(413, "That image is over 5 MB.")
+
+    old = p.image_url
+    p.image_url = f"/uploads/products/{name}"
+    db.commit()
+    db.refresh(p)
+    _drop_upload(old)          # replace, do not accumulate
+    return _serialize(p, services.catalog_settings(db))
+
+
+@router.delete("/products/{product_id}/image", response_model=schemas.ProductOut)
+def clear_product_image(product_id: str, db: Session = Depends(get_db),
+                        user: models.User = Depends(require_perm("editItems", label="editing catalog items"))):
+    p = db.get(models.Product, product_id)
+    if not p:
+        raise HTTPException(404, "Product not found")
+    old, p.image_url = p.image_url, ""
+    db.commit()
+    db.refresh(p)
+    _drop_upload(old)
+    return _serialize(p, services.catalog_settings(db))
+
+
+def _check_mode(mode):
+    """``fixed``, ``percent``, or nothing at all.
+
+    Rejected rather than coerced: an unrecognised mode silently falling back to the
+    company default is a price that is wrong without anybody being told.
+    """
+    if mode in (None, "", "fixed", "percent"):
+        return mode or None
+    raise HTTPException(422, "Price mode must be 'fixed' or 'percent'.")
 
 
 @router.get("/suppliers", response_model=list[schemas.SupplierOut])

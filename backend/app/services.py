@@ -152,21 +152,81 @@ def proposal_defaults(db: Session) -> dict:
     return cfg.value if cfg else {}
 
 
-def product_pricing(product: models.Product, cat_settings: dict) -> dict | None:
-    """Every money figure for a product in one place — mirrors ``pricing(p)``.
+def resolve_pricing(product: models.Product, cat_settings: dict) -> tuple[float, float]:
+    """Work out (cost, sell) for one item, honouring its own rules first.
 
-    cost = msrp * defaultCostRatio; sell = msrp (house default) or a markup from
-    cost when the company chose 'markup' in Settings › Catalog.
+    Three layers, narrowest wins:
+
+    1. ``cost_mode`` / ``sell_mode`` on the item — what "Edit Cost" and "Edit Sell
+       Price" set. ``fixed`` is a number in currency; ``percent`` is a rate, so a rule
+       like "always 40% over cost" keeps holding after the cost moves.
+    2. Settings › Catalog — ``sellBasis`` and ``markup``, the company-wide default.
+    3. The house default: cost is ``defaultCostRatio`` of MSRP, sell is MSRP.
+
+    Cost is resolved before sell because a percent sell rule is measured against it.
     """
-    msrp = product.price
-    if not msrp:
-        return None
+    # The basis is `msrp`, NOT `price`. `price` holds the resolved sell price once a
+    # rule has been applied, so measuring a percent cost against it would feed the
+    # answer back into its own input: cost 60% of price, sell 40% over cost, and every
+    # save walks the price down (240 -> 210 -> 176 -> 148 ...). `msrp` is pinned when
+    # the item is written and never recomputed, which is what makes this stable.
+    msrp = product.msrp if product.msrp is not None else (product.price or 0.0)
     ratio = cat_settings.get("defaultCostRatio", pricing.DEFAULT_COST_RATIO)
-    cost = product.cost if isinstance(product.cost, (int, float)) else msrp * ratio
-    if cat_settings.get("sellBasis") == "markup":
-        sell = pricing.round2(cost * (1 + cat_settings.get("markup", 0) / 100))
+
+    # ── cost ──
+    if product.cost_mode == "fixed" and product.cost_value is not None:
+        cost = float(product.cost_value)
+    elif product.cost_mode == "percent" and product.cost_value is not None:
+        # A percentage OF MSRP — the shape a distributor discount comes in.
+        cost = msrp * float(product.cost_value) / 100.0
+    elif isinstance(product.cost, (int, float)):
+        cost = float(product.cost)
+    else:
+        cost = msrp * ratio
+
+    # ── sell ──
+    if product.sell_mode == "fixed" and product.sell_value is not None:
+        sell = float(product.sell_value)
+    elif product.sell_mode == "percent" and product.sell_value is not None:
+        # A margin OVER COST, matching how the global 'markup' basis reads, so the
+        # two cannot mean different things to two different people.
+        sell = cost * (1 + float(product.sell_value) / 100.0)
+    elif cat_settings.get("sellBasis") == "markup":
+        sell = cost * (1 + cat_settings.get("markup", 0) / 100)
     else:
         sell = msrp
+
+    return pricing.round2(cost), pricing.round2(sell)
+
+
+def materialise_pricing(product: models.Product, cat_settings: dict) -> None:
+    """Write the resolved figures back onto ``cost`` and ``price``.
+
+    The proposal engine reads those two columns, and a line already on a quote reads
+    its own snapshot. Materialising here means a per-item rule reaches both without
+    the engine learning about modes at all — and it keeps one stored answer rather
+    than two places computing their own.
+    """
+    # Pin the basis before resolving. An item created with a price and no MSRP has one
+    # from this moment on, so the next save measures against the same number this one
+    # did rather than against whatever the last rule produced.
+    if product.msrp is None:
+        product.msrp = product.price
+
+    cost, sell = resolve_pricing(product, cat_settings)
+    product.cost = cost
+    # `price` moves only when a rule actually decided it. Leaving it alone otherwise
+    # protects the AV-iQ list price, which is theirs and not ours to overwrite.
+    if product.sell_mode:
+        product.price = sell
+
+
+def product_pricing(product: models.Product, cat_settings: dict) -> dict | None:
+    """Every money figure for a product in one place — mirrors ``pricing(p)``."""
+    msrp = product.msrp if product.msrp is not None else product.price
+    if not msrp:
+        return None
+    cost, sell = resolve_pricing(product, cat_settings)
     profit_pct = ((sell - cost) / sell) * 100 if sell > 0 else 0
     return {
         "msrp": pricing.round2(msrp),

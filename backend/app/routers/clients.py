@@ -51,21 +51,14 @@ def list_clients(q: str | None = None, db: Session = Depends(get_db)):
 
 
 def _missing_fields(row: dict) -> str | None:
-    """The rule, in one place: a first name, an email and a phone.
+    """Whether this row satisfies the rule for the kind of client it says it is.
 
-    A client is always a person now — the named contact a proposal is addressed to —
-    with ``company`` an optional line on the same record rather than a second kind.
-    The name is what the proposal is addressed to; the email and phone are how it
-    gets there, and a client with no way to be reached is one you cannot finish the
-    job for.
+    The rule itself lives in ``schemas.missing_client_fields`` and is shared with the
+    Pydantic model, so this path and ``POST /clients`` cannot come to different
+    conclusions about the same record.
     """
-    missing: list[str] = []
-    if not str(row.get("first") or "").strip():
-        missing.append("a first name")
-    if not str(row.get("email") or "").strip():
-        missing.append("an email address")
-    if not str(row.get("phone") or "").strip():
-        missing.append("a phone number")
+    kind = str(row.get("kind") or "person")
+    missing = schemas.missing_client_fields(row.get, kind)
     return ("needs " + ", ".join(missing)) if missing else None
 
 

@@ -105,6 +105,36 @@ class Product(Base):
     source: Mapped[str] = mapped_column(String, default="local", index=True)
     source_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
 
+    # ── Facts about the item that change what it costs the customer ─────────────
+    # Both were carried in `specs` by the Portal import and could not be edited or
+    # queried. They are pricing facts, so they are columns.
+    #
+    # A recurring service is billed per period rather than once. Tax exempt means the
+    # line is not taxed whatever the proposal's tax settings say — a per-item
+    # override of a per-proposal rule, which is why it cannot live in the tax block.
+    recurring_service: Mapped[bool] = mapped_column(Boolean, default=False)
+    tax_exempt: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # ── How sell and cost are arrived at ────────────────────────────────────────
+    # NULL mode means "follow Settings › Catalog", which is what every item did
+    # before these existed. Set, they override it for this item alone:
+    #
+    #   sell   fixed   -> sell_value is the price, in currency
+    #          percent -> sell_value is a margin, applied over cost
+    #   cost   fixed   -> cost_value is the cost, in currency
+    #          percent -> cost_value is a percentage of MSRP
+    #
+    # Stored as mode + value rather than as a computed number, because a rate card
+    # that says "always 40% over cost" has to keep saying that after the cost moves.
+    sell_mode: Mapped[str | None] = mapped_column(String, nullable=True)
+    sell_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cost_mode: Mapped[str | None] = mapped_column(String, nullable=True)
+    cost_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    # An uploaded picture, or an absolute URL. Company items have no AV-iQ image to
+    # fall back on, so without this every custom part shows the same empty box.
+    image_url: Mapped[str] = mapped_column(String, default="")
+
 
 class Supplier(Base):
     __tablename__ = "suppliers"

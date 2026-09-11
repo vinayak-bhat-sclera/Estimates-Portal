@@ -211,3 +211,14 @@ if _FRONTEND_DIR.is_dir():
     @app.get("/ui", include_in_schema=False)
     def _ui_redirect():
         return RedirectResponse(url="/app/")
+
+
+# ── Uploaded item images ─────────────────────────────────────────────────────────
+# Served with ordinary caching, unlike the app shell above: the filename is a uuid, so
+# a changed picture is a different URL and there is nothing stale to serve.
+#
+# Mounted unconditionally and created if missing, because a mount that only appears
+# once somebody uploads means the first image 404s until the next restart.
+_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
+_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(_UPLOAD_DIR)), name="uploads")
